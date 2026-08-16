@@ -4,6 +4,9 @@ import { join } from "node:path";
 
 import { writeReferenceMediaFile } from "@/lib/server/reference-asset-store";
 import { downloadMediaToFile } from "@/lib/server/media-download";
+import { mediaFileExtension } from "@/lib/media-file";
+import { createDatedMediaPath } from "@/lib/server/local-media-storage";
+import { inspectReusableExternalMedia, registerReusableExternalMedia } from "@/lib/server/object-storage-service";
 
 const MAX_VIDEO_BYTES = 300 * 1024 * 1024;
 
@@ -26,7 +29,31 @@ export async function normalizeVideoResult(input: {
     runId?: string;
     taskId?: string;
     projectId?: string;
+    reusableSourceUrl?: string;
 }) {
+    const reused = await inspectReusableExternalMedia(input.reusableSourceUrl || input.url, "video", MAX_VIDEO_BYTES);
+    if (reused) {
+        const token = createDatedMediaPath("permanent", "video", `.${mediaFileExtension(reused.mimeType, reused.key, "mp4")}`);
+        await registerReusableExternalMedia(reused, {
+            storageKey: token,
+            scope: "reference",
+            storageClass: "permanent",
+            type: "video",
+            ownerUserId: input.ownerUserId,
+            source: input.source || "video-task",
+            conversationId: input.conversationId,
+            runId: input.runId,
+            taskId: input.taskId,
+            projectId: input.projectId,
+            mimeType: reused.mimeType,
+            bytes: reused.bytes,
+        });
+        return {
+            url: `/api/reference-assets/${token.split("/").map(encodeURIComponent).join("/")}`,
+            mimeType: reused.mimeType,
+            ...(normalizeRequestedDuration(input.requestedDurationSeconds) ? { durationMs: normalizeRequestedDuration(input.requestedDurationSeconds)! * 1000 } : {}),
+        } satisfies NormalizedVideoResult;
+    }
     const workdir = await mkdtemp(join(tmpdir(), "vozeb-pro-video-"));
     const sourcePath = join(workdir, "source-video");
     try {

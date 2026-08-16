@@ -9,7 +9,7 @@ import { readJsonDataFile, withJsonDataFileLock, writeJsonDataFile } from "@/lib
 import { normalizeGeneratedImageBytes } from "@/lib/server/generated-image-normalizer";
 import { createDatedMediaPath, GENERATION_MEDIA_ROOT } from "@/lib/server/local-media-storage";
 import { deleteLocalMediaRegistrations, getLocalMediaRegistration, registerLocalMediaAsset } from "@/lib/server/local-media-registry";
-import { deleteExternalMediaObject, persistExternalMediaIfEnabled } from "@/lib/server/object-storage-service";
+import { deleteExternalMediaObject, inspectReusableExternalMedia, persistExternalMediaIfEnabled, registerReusableExternalMedia } from "@/lib/server/object-storage-service";
 import { fetchSafeOutbound } from "@/lib/server/safe-outbound-fetch";
 import { isSafeOutboundUrl } from "@/lib/server/security";
 import type { GenerationLogAsset, GenerationLogDatabase, GenerationLogKind, GenerationLogSource, GenerationLogStatus, StoredGenerationLog } from "./generation-log-types";
@@ -99,6 +99,25 @@ export async function writeDataUrlAsset(dataUrl: string, type: GenerationLogKind
 
 export async function writeRemoteAsset(url: string, type: GenerationLogKind, context: GenerationAssetContext): Promise<GenerationLogAsset | null> {
     if (!(await isSafeRemoteAssetUrl(url))) return null;
+    const reused = await inspectReusableExternalMedia(url, type, maxServerAssetBytes(type), context.targetSize);
+    if (reused) {
+        const relativePath = createDatedMediaPath("permanent", type, extensionFromMime(reused.mimeType, type));
+        await registerReusableExternalMedia(reused, {
+            storageKey: relativePath,
+            scope: "generation",
+            storageClass: "permanent",
+            type,
+            ownerUserId: context.ownerUserId,
+            originalName: generationAssetFileName(context, reused.mimeType),
+            source: context.source,
+            conversationId: context.conversationId,
+            taskId: context.taskId,
+            mimeType: reused.mimeType,
+            bytes: reused.bytes,
+        });
+        const serverUrl = `/api/generation-log-assets/${relativePath.split("/").map(encodeURIComponent).join("/")}`;
+        return { type, url: serverUrl, serverUrl, mimeType: reused.mimeType, bytes: reused.bytes, width: reused.width, height: reused.height };
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), SERVER_ASSET_DOWNLOAD_TIMEOUT_MS);
     try {

@@ -61,4 +61,16 @@ describe("admin settings save response merge", () => {
         expect(afterOldResponse.site.title).toBe("第二次提交");
         expect(afterNewResponse.site.title).toBe("新响应");
     });
+
+    it("keeps a deleted channel removed when the server confirms the optimistic snapshot", () => {
+        const initial = settings();
+        initial.systemChannels = [{ id: "channel-one", name: "渠道一", baseUrl: "https://api.example.com", apiKey: "", apiFormat: "openai", models: [], enabled: true }];
+        const submitted = { systemChannels: [] };
+        const snapshot = createAdminSettingsSaveSnapshot(submitted);
+        const response = { ...settings(), systemChannels: [] };
+
+        const next = mergeAdminSettingsSaveResponse({ ...initial, ...submitted }, response, snapshot);
+
+        expect(next.systemChannels).toEqual([]);
+    });
 });

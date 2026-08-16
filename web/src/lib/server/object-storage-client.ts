@@ -64,6 +64,33 @@ export async function objectExists(config: ObjectStorageRuntimeConfig, key: stri
     }
 }
 
+export async function headObject(config: ObjectStorageRuntimeConfig, key: string) {
+    const client = createObjectStorageClient(config);
+    try {
+        const result = await client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key }));
+        return {
+            bytes: Number(result.ContentLength) || 0,
+            mimeType: result.ContentType?.split(";", 1)[0]?.toLowerCase() || "",
+            metadata: result.Metadata || {},
+        };
+    } catch (error) {
+        if (isMissingObjectError(error)) return null;
+        throw error;
+    } finally {
+        client.destroy();
+    }
+}
+
+export async function getObjectRangeBytes(config: ObjectStorageRuntimeConfig, key: string, end: number) {
+    const client = createObjectStorageClient(config);
+    try {
+        const result = await client.send(new GetObjectCommand({ Bucket: config.bucket, Key: key, Range: `bytes=0-${Math.max(0, Math.floor(end))}` }));
+        return result.Body ? Buffer.from(await result.Body.transformToByteArray()) : Buffer.alloc(0);
+    } finally {
+        client.destroy();
+    }
+}
+
 export async function getObjectBytes(config: ObjectStorageRuntimeConfig, key: string) {
     const client = createObjectStorageClient(config);
     try {

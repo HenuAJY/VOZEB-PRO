@@ -468,6 +468,7 @@ ALTER TABLE local_media_assets ADD COLUMN IF NOT EXISTS storage_provider text NO
 ALTER TABLE local_media_assets ADD COLUMN IF NOT EXISTS external_storage_id text;
 ALTER TABLE local_media_assets ADD COLUMN IF NOT EXISTS external_object_key text;
 ALTER TABLE local_media_assets ADD COLUMN IF NOT EXISTS external_synced_at timestamptz;
+ALTER TABLE local_media_assets ADD COLUMN IF NOT EXISTS external_object_owned boolean NOT NULL DEFAULT true;
 
 DO $$
 BEGIN
@@ -491,10 +492,15 @@ CREATE TABLE IF NOT EXISTS object_storage_settings (
     access_key_id_ciphertext text NOT NULL DEFAULT '',
     secret_access_key_ciphertext text NOT NULL DEFAULT '',
     force_path_style boolean NOT NULL DEFAULT false,
+    reuse_upstream_media boolean NOT NULL DEFAULT true,
+    reuse_source_hosts jsonb NOT NULL DEFAULT '[]'::jsonb,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT object_storage_settings_singleton CHECK (id = 'default')
 );
+
+ALTER TABLE object_storage_settings ADD COLUMN IF NOT EXISTS reuse_upstream_media boolean NOT NULL DEFAULT true;
+ALTER TABLE object_storage_settings ADD COLUMN IF NOT EXISTS reuse_source_hosts jsonb NOT NULL DEFAULT '[]'::jsonb;
 
 INSERT INTO object_storage_settings (id) VALUES ('default') ON CONFLICT (id) DO NOTHING;
 

@@ -39,7 +39,7 @@ describe("reference asset upload boundary", () => {
     });
 
     it("returns the stable internal storage key for object-backed uploads", async () => {
-        mocks.writePersistent.mockResolvedValue({ token: "permanent/asset.png", bytes: 4, mimeType: "image/png", storage: "object" });
+        mocks.writePersistent.mockResolvedValue({ token: "permanent/asset.png", bytes: 4, mimeType: "image/png", storage: "object", url: "https://oss.example.com/signed-reference" });
         const response = await POST(
             new Request("http://localhost/api/reference-assets", {
                 method: "POST",
@@ -53,7 +53,8 @@ describe("reference asset upload boundary", () => {
             token: "permanent/asset.png",
             key: "permanent/asset.png",
             storage: "object",
-            upstreamUrl: "https://drama.example/api/reference-assets/permanent/asset.mp4?expires=1&signature=test",
+            upstreamUrl: "https://oss.example.com/signed-reference",
         });
+        expect(mocks.createSignedUrl).not.toHaveBeenCalled();
     });
 });

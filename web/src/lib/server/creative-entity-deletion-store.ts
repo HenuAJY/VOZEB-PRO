@@ -14,7 +14,7 @@ const FILES = ["canvas-projects.json", "drama-projects.json", "creative-runtime.
 type CanvasProjectFile = { version: 1; projects: Array<{ userId: string; project: CanvasProject }> };
 type DramaProjectFile = { version: 1; projects: Array<{ userId: string; project: DramaProject }> };
 type LocalMediaFile = { version: 1; assets: Array<{ ownerUserId: string; storageKey: string; conversationId?: string; projectId?: string; taskId?: string }> };
-type DeletionScope = { conversationIds: string[]; projectIds: string[]; assistantProjectId?: string; dramaProjectId?: string; replacementConversationId?: string };
+type DeletionScope = { conversationIds: string[]; projectIds: string[]; dramaProjectIds?: string[]; assistantProjectId?: string; dramaProjectId?: string; replacementConversationId?: string };
 
 export class CreativeEntityDeletionConflict extends Error {}
 
@@ -47,9 +47,13 @@ export function deleteCanvasProjectAggregates(userId: string, projectIds: string
     return deleteCreativeEntities(userId, { conversationIds: [], projectIds: normalizeIds(projectIds) });
 }
 
+export function deleteDramaProjectAggregates(userId: string, projectIds: string[]) {
+    return deleteCreativeEntities(userId, { conversationIds: [], projectIds: [], dramaProjectIds: normalizeIds(projectIds) });
+}
+
 async function deleteCreativeEntities(userId: string, scope: DeletionScope): Promise<CreativeEntityDeletionResult> {
     const ownerUserId = userId.trim();
-    if (!ownerUserId || (!scope.conversationIds.length && !scope.projectIds.length)) return emptyResult();
+    if (!ownerUserId || (!scope.conversationIds.length && !scope.projectIds.length && !scope.dramaProjectIds?.length)) return emptyResult();
     if (getDatabaseProvider() === "postgres") {
         await ensurePostgresSchema();
         return withPostgresTransaction((client) => deletePostgresEntities(client, ownerUserId, scope));
@@ -65,6 +69,13 @@ async function deletePostgresEntities(client: QueryExecutor, userId: string, sco
     );
     const projectIds = projectResult.rows.map((row) => text(row.id)).filter(Boolean);
     const linkedConversationIds = projectResult.rows.flatMap((row) => collectProjectConversationIds(row.project_json));
+    const deletedDramaProjectResult = await client.query<Record<string, unknown>>(
+        `SELECT id, project_json FROM drama_projects
+         WHERE user_id = $1 AND id = ANY($2::text[]) FOR UPDATE`,
+        [userId, scope.dramaProjectIds || []],
+    );
+    const deletedDramaProjectIds = deletedDramaProjectResult.rows.map((row) => text(row.id)).filter(Boolean);
+    const deletedDramaConversationIds = deletedDramaProjectResult.rows.flatMap((row) => collectProjectConversationIds(row.project_json));
     const assistantProjectResult = scope.assistantProjectId
         ? await client.query<{ project_json: CanvasProject }>(
               `SELECT project_json FROM canvas_projects
@@ -90,9 +101,10 @@ async function deletePostgresEntities(client: QueryExecutor, userId: string, sco
                id = ANY($2::text[])
                OR (surface = 'canvas' AND project_id = ANY($3::text[]))
                OR (surface = 'canvas' AND id = ANY($4::text[]))
+               OR (surface = 'drama' AND project_id = ANY($5::text[]))
            )
          FOR UPDATE`,
-        [userId, normalizeIds([...scope.conversationIds, ...linkedConversationIds]), scope.projectIds, linkedConversationIds],
+        [userId, normalizeIds([...scope.conversationIds, ...linkedConversationIds, ...deletedDramaConversationIds]), scope.projectIds, linkedConversationIds, deletedDramaProjectIds],
     );
     let canvasAssistantState: CreativeEntityDeletionResult["canvasAssistantState"];
     let dramaProject: DramaProject | undefined;
@@ -121,7 +133,7 @@ async function deletePostgresEntities(client: QueryExecutor, userId: string, sco
         }
     }
     const conversationIds = conversationResult.rows.map((row) => text(row.id)).filter(Boolean);
-    if (!conversationIds.length && !projectIds.length) return { ...emptyResult(), ...(canvasAssistantState ? { canvasAssistantState } : {}) };
+    if (!conversationIds.length && !projectIds.length && !deletedDramaProjectIds.length) return { ...emptyResult(), ...(canvasAssistantState ? { canvasAssistantState } : {}) };
 
     const messageRunResult = await client.query<{ run_id: string }>(
         `SELECT DISTINCT run_id FROM creative_messages
@@ -129,7 +141,8 @@ async function deletePostgresEntities(client: QueryExecutor, userId: string, sco
         [conversationIds],
     );
     const messageRunIds = messageRunResult.rows.map((row) => text(row.run_id)).filter(Boolean);
-    const taskRows = await selectPostgresTasks(client, userId, conversationIds, projectIds, messageRunIds);
+    const allProjectIds = [...projectIds, ...deletedDramaProjectIds];
+    const taskRows = await selectPostgresTasks(client, userId, conversationIds, allProjectIds, messageRunIds);
     const taskIds = taskRows.map((row) => text(row.id)).filter(Boolean);
     const logResult = await client.query<Record<string, unknown>>(
         `SELECT id, request_snapshot FROM generation_logs
@@ -156,9 +169,9 @@ async function deletePostgresEntities(client: QueryExecutor, userId: string, sco
          WHERE owner_user_id = $1
            AND (conversation_id = ANY($2::text[]) OR project_id = ANY($3::text[]) OR task_id = ANY($4::text[]))
          FOR UPDATE`,
-        [userId, conversationIds, projectIds, taskIds],
+        [userId, conversationIds, allProjectIds, taskIds],
     );
-    const mediaStorageKeys = collectDeletionMediaKeys([...projectResult.rows, ...taskRows, ...logResult.rows, ...assetResult.rows, ...logAssetResult.rows, ...mediaRegistrationResult.rows]);
+    const mediaStorageKeys = collectDeletionMediaKeys([...projectResult.rows, ...deletedDramaProjectResult.rows, ...taskRows, ...logResult.rows, ...assetResult.rows, ...logAssetResult.rows, ...mediaRegistrationResult.rows]);
     const runIds = normalizeIds([...messageRunIds, ...taskRows.flatMap((row) => [text(row.id), text(row.run_id)])]);
 
     if (runIds.length) await client.query("DELETE FROM creative_run_events WHERE run_id = ANY($1::text[])", [runIds]);
@@ -166,8 +179,9 @@ async function deletePostgresEntities(client: QueryExecutor, userId: string, sco
     if (taskIds.length) await client.query("DELETE FROM generation_tasks WHERE user_id = $1 AND id = ANY($2::text[])", [userId, taskIds]);
     if (conversationIds.length) await client.query("DELETE FROM creative_conversations WHERE user_id = $1 AND id = ANY($2::text[])", [userId, conversationIds]);
     if (projectIds.length) await client.query("DELETE FROM canvas_projects WHERE user_id = $1 AND id = ANY($2::text[])", [userId, projectIds]);
+    if (deletedDramaProjectIds.length) await client.query("DELETE FROM drama_projects WHERE user_id = $1 AND id = ANY($2::text[])", [userId, deletedDramaProjectIds]);
 
-    return { deletedConversations: conversationIds.length, deletedProjects: projectIds.length, mediaStorageKeys, ...(canvasAssistantState ? { canvasAssistantState } : {}), ...(dramaProject ? { dramaProject } : {}) };
+    return { deletedConversations: conversationIds.length, deletedProjects: projectIds.length + deletedDramaProjectIds.length, mediaStorageKeys, ...(canvasAssistantState ? { canvasAssistantState } : {}), ...(dramaProject ? { dramaProject } : {}) };
 }
 
 async function selectPostgresTasks(client: QueryExecutor, userId: string, conversationIds: string[], projectIds: string[], rootRunIds: string[]) {
@@ -206,7 +220,10 @@ async function deleteFileEntities(userId: string, scope: DeletionScope): Promise
         const projects = before.canvas.projects.filter((record) => record.userId === userId && scope.projectIds.includes(record.project.id));
         const projectIds = projects.map((record) => record.project.id);
         const linkedConversationIds = projects.flatMap((record) => collectProjectConversationIds(record.project));
-        const requestedConversationIds = new Set([...scope.conversationIds, ...linkedConversationIds]);
+        const deletedDramaProjects = before.drama.projects.filter((record) => record.userId === userId && scope.dramaProjectIds?.includes(record.project.id));
+        const deletedDramaProjectIds = deletedDramaProjects.map((record) => record.project.id);
+        const deletedDramaConversationIds = deletedDramaProjects.flatMap((record) => collectProjectConversationIds(record.project));
+        const requestedConversationIds = new Set([...scope.conversationIds, ...linkedConversationIds, ...deletedDramaConversationIds]);
         const assistantProjectRecord = scope.assistantProjectId ? before.canvas.projects.find((record) => record.userId === userId && record.project.id === scope.assistantProjectId) : undefined;
         if (scope.assistantProjectId && !assistantProjectRecord) throw new CreativeEntityDeletionConflict("Agent 对话与当前画布不匹配");
         let assistantProjectUpdate: ReturnType<typeof removeCanvasAssistantConversations> | undefined;
@@ -230,22 +247,25 @@ async function deleteFileEntities(userId: string, scope: DeletionScope): Promise
         const conversations = before.runtime.conversations.filter(
             (conversation) =>
                 conversation.userId === userId &&
-                (requestedConversationIds.has(conversation.id) || (conversation.surface === "canvas" && (linkedConversationIds.includes(conversation.id) || (Boolean(conversation.projectId) && scope.projectIds.includes(conversation.projectId!))))),
+                (requestedConversationIds.has(conversation.id) ||
+                    (conversation.surface === "canvas" && (linkedConversationIds.includes(conversation.id) || (Boolean(conversation.projectId) && scope.projectIds.includes(conversation.projectId!)))) ||
+                    (conversation.surface === "drama" && Boolean(conversation.projectId) && deletedDramaProjectIds.includes(conversation.projectId!))),
         );
         const conversationIds = new Set(conversations.map((conversation) => conversation.id));
-        if (!conversationIds.size && !projectIds.length && !assistantProjectUpdate?.changed) return { ...emptyResult(), ...(assistantProjectUpdate ? { canvasAssistantState: assistantProjectUpdate.state } : {}) };
+        if (!conversationIds.size && !projectIds.length && !deletedDramaProjectIds.length && !assistantProjectUpdate?.changed) return { ...emptyResult(), ...(assistantProjectUpdate ? { canvasAssistantState: assistantProjectUpdate.state } : {}) };
 
         const messageRunIds = new Set(before.runtime.messages.filter((message) => conversationIds.has(message.conversationId) && message.runId).map((message) => message.runId!));
-        const tasks = selectFileTasks(before.tasks, userId, conversationIds, new Set(projectIds), messageRunIds);
+        const allProjectIds = [...projectIds, ...deletedDramaProjectIds];
+        const tasks = selectFileTasks(before.tasks, userId, conversationIds, new Set(allProjectIds), messageRunIds);
         const taskIds = new Set(tasks.map((task) => task.id));
         const logs = before.logs.logs.filter((log) => log.userId === userId && ((Boolean(log.conversationId) && conversationIds.has(log.conversationId!)) || (Boolean(log.taskId) && taskIds.has(log.taskId!))));
         const logIds = new Set(logs.map((log) => log.id));
         const deletedAssets = before.runtime.assets.filter((asset) => asset.userId === userId && conversationIds.has(asset.conversationId));
         const runIds = new Set([...messageRunIds, ...tasks.flatMap((task) => [task.id, task.runId || ""]).filter(Boolean)]);
         const mediaRegistrations = before.media.assets.filter(
-            (asset) => asset.ownerUserId === userId && ((asset.conversationId && conversationIds.has(asset.conversationId)) || (asset.projectId && projectIds.includes(asset.projectId)) || (asset.taskId && taskIds.has(asset.taskId))),
+            (asset) => asset.ownerUserId === userId && ((asset.conversationId && conversationIds.has(asset.conversationId)) || (asset.projectId && allProjectIds.includes(asset.projectId)) || (asset.taskId && taskIds.has(asset.taskId))),
         );
-        const mediaStorageKeys = collectDeletionMediaKeys([...projects, ...deletedAssets, ...logs, ...tasks, ...mediaRegistrations]);
+        const mediaStorageKeys = collectDeletionMediaKeys([...projects, ...deletedDramaProjects, ...deletedAssets, ...logs, ...tasks, ...mediaRegistrations]);
 
         const next = {
             runtime: {
@@ -265,7 +285,9 @@ async function deleteFileEntities(userId: string, scope: DeletionScope): Promise
             },
             drama: {
                 ...before.drama,
-                projects: before.drama.projects.map((record) => (dramaProjectUpdate && record.userId === userId && record.project.id === scope.dramaProjectId ? { ...record, project: dramaProjectUpdate } : record)),
+                projects: before.drama.projects
+                    .filter((record) => !(record.userId === userId && deletedDramaProjectIds.includes(record.project.id)))
+                    .map((record) => (dramaProjectUpdate && record.userId === userId && record.project.id === scope.dramaProjectId ? { ...record, project: dramaProjectUpdate } : record)),
             },
             media: before.media,
         };
@@ -283,7 +305,7 @@ async function deleteFileEntities(userId: string, scope: DeletionScope): Promise
         }
         return {
             deletedConversations: conversationIds.size,
-            deletedProjects: projectIds.length,
+            deletedProjects: projectIds.length + deletedDramaProjectIds.length,
             mediaStorageKeys,
             ...(assistantProjectUpdate ? { canvasAssistantState: assistantProjectUpdate.state } : {}),
             ...(dramaProjectUpdate ? { dramaProject: dramaProjectUpdate } : {}),

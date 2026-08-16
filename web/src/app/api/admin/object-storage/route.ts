@@ -33,6 +33,8 @@ export async function PATCH(request: Request) {
             bucket: stringValue(body.bucket),
             prefix: stringValue(body.prefix),
             forcePathStyle: body.forcePathStyle === true,
+            reuseUpstreamMedia: typeof body.reuseUpstreamMedia === "boolean" ? body.reuseUpstreamMedia : undefined,
+            reuseSourceHosts: stringList(body.reuseSourceHosts),
             accessKeyId: stringValue(body.accessKeyId),
             secretAccessKey: stringValue(body.secretAccessKey),
             clearAccessKeyId: body.clearAccessKeyId === true,
@@ -56,6 +58,10 @@ export async function PATCH(request: Request) {
         const status = isAuthInputError(error) ? error.status : 400;
         return NextResponse.json({ code: status, data: null, msg: error instanceof Error ? error.message : "外部存储配置保存失败" }, { status });
     }
+}
+
+function stringList(value: unknown) {
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
 }
 
 export async function POST() {

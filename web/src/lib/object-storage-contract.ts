@@ -7,6 +7,8 @@ export type ObjectStorageSettings = {
     bucket: string;
     prefix: string;
     forcePathStyle: boolean;
+    reuseUpstreamMedia: boolean;
+    reuseSourceHosts: string[];
     hasAccessKeyId: boolean;
     hasSecretAccessKey: boolean;
     updatedAt?: string;
@@ -19,6 +21,8 @@ export type ObjectStorageSettingsUpdate = {
     bucket: string;
     prefix: string;
     forcePathStyle: boolean;
+    reuseUpstreamMedia?: boolean;
+    reuseSourceHosts?: string[];
     accessKeyId?: string;
     secretAccessKey?: string;
     clearAccessKeyId?: boolean;

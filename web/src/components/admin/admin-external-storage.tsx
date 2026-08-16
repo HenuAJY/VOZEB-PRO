@@ -19,6 +19,7 @@ export function AdminExternalStorage() {
     const { message } = App.useApp();
     const [form] = Form.useForm<ObjectStorageSettingsUpdate>();
     const enabled = Form.useWatch("enabled", form);
+    const reuseUpstreamMedia = Form.useWatch("reuseUpstreamMedia", form);
     const [settings, setSettings] = useState<ObjectStorageSettings>();
     const [files, setFiles] = useState<ExternalStorageFilesPayload>();
     const [loadingSettings, setLoadingSettings] = useState(true);
@@ -66,6 +67,8 @@ export function AdminExternalStorage() {
                     bucket: value.bucket,
                     prefix: value.prefix,
                     forcePathStyle: value.forcePathStyle,
+                    reuseUpstreamMedia: value.reuseUpstreamMedia,
+                    reuseSourceHosts: value.reuseSourceHosts,
                     accessKeyId: "",
                     secretAccessKey: "",
                 });
@@ -275,6 +278,12 @@ export function AdminExternalStorage() {
                                 </Form.Item>
                                 <Form.Item label="Path-style 模式" name="forcePathStyle" valuePropName="checked" className="!mb-5 xl:col-span-3">
                                     <Switch size="small" aria-label="切换 Path-style 模式" />
+                                </Form.Item>
+                                <Form.Item label="复用同 Bucket 上游媒体" name="reuseUpstreamMedia" valuePropName="checked" className="!mb-5 xl:col-span-2" extra="通过 HeadObject 校验后直接登记原对象，避免重复下载和上传。">
+                                    <Switch size="small" aria-label="切换同 Bucket 上游媒体复用" />
+                                </Form.Item>
+                                <Form.Item label="可信媒体域名" name="reuseSourceHosts" className="!mb-5 xl:col-span-4" extra="标准 Bucket Endpoint 会自动识别；此处只填写 CDN 或自定义域名。">
+                                    <Select mode="tags" tokenSeparators={[",", " "]} disabled={!reuseUpstreamMedia} placeholder="cdn.example.com" open={false} />
                                 </Form.Item>
                                 <Form.Item label="Access Key" name="accessKeyId" className="!mb-0 xl:col-span-3" extra={settings?.hasAccessKeyId ? "已安全保存；留空不会修改。" : undefined}>
                                     <Input.Password autoComplete="new-password" placeholder={settings?.hasAccessKeyId ? "已配置" : "Access Key ID"} />

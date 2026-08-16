@@ -169,7 +169,7 @@ async function deleteRegisteredMediaAssets(registrations: LocalMediaRegistration
             continue;
         }
         if (registration.storageProvider === "object") {
-            if (!(await deleteExternalMediaObject(registration))) continue;
+            if (registration.externalObjectOwned !== false && !(await deleteExternalMediaObject(registration))) continue;
         } else {
             const root = registration.scope === "generation" ? GENERATION_MEDIA_ROOT : REFERENCE_MEDIA_ROOT;
             const filePath = safePath(root, registration.storageKey);

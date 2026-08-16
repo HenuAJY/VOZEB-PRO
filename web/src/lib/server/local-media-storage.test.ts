@@ -80,6 +80,29 @@ describe("local media storage", () => {
         await expect(access(outside)).resolves.toBeUndefined();
     });
 
+    it("removes a borrowed object registration without deleting the upstream object", async () => {
+        const storage = await import("./local-media-storage");
+        const registry = await import("./local-media-registry");
+        const storageKey = storage.createDatedMediaPath("permanent", "video", ".mp4");
+        await registry.registerLocalMediaAsset({
+            storageKey,
+            scope: "reference",
+            storageClass: "permanent",
+            type: "video",
+            ownerUserId: "user-one",
+            source: "canvas",
+            mimeType: "video/mp4",
+            bytes: 1024,
+            storageProvider: "object",
+            externalStorageId: "default",
+            externalObjectKey: "new-api/result.mp4",
+            externalObjectOwned: false,
+        });
+
+        expect(await storage.deleteUserLocalMediaAssets("user-one", [storageKey])).toMatchObject({ deletedFiles: 1, blocked: [] });
+        await expect(registry.getLocalMediaRegistration(storageKey)).resolves.toBeNull();
+    });
+
     it("keeps files that are still referenced by server business data", async () => {
         const storage = await import("./local-media-storage");
         const mediaPath = storage.createDatedMediaPath("permanent", "image", ".png");

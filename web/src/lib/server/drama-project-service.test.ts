@@ -15,12 +15,12 @@ const mocks = vi.hoisted(() => {
         DramaProjectStoreError: MockDramaProjectStoreError,
         createCreativeConversation: vi.fn(),
         deleteDramaConversationAggregate: vi.fn(),
+        deleteDramaProjectAggregates: vi.fn(),
         getCreativeConversation: vi.fn(),
         listCreativeConversations: vi.fn(),
         listAgentRuns: vi.fn(),
         updateCreativeConversation: vi.fn(),
         createDramaProject: vi.fn(),
-        deleteDramaProject: vi.fn(),
         findDramaProjectBySourceHandoffId: vi.fn(),
         getDramaProject: vi.fn(),
         listDramaProjectSummaries: vi.fn(),
@@ -36,6 +36,7 @@ vi.mock("@/lib/server/agent-run-store", () => ({ listAgentRuns: mocks.listAgentR
 vi.mock("@/lib/server/creative-entity-deletion-store", () => ({
     CreativeEntityDeletionConflict: class CreativeEntityDeletionConflict extends Error {},
     deleteDramaConversationAggregate: mocks.deleteDramaConversationAggregate,
+    deleteDramaProjectAggregates: mocks.deleteDramaProjectAggregates,
 }));
 vi.mock("@/lib/server/creative-runtime-store", () => ({
     createCreativeConversation: mocks.createCreativeConversation,
@@ -46,7 +47,6 @@ vi.mock("@/lib/server/creative-runtime-store", () => ({
 vi.mock("@/lib/server/drama-project-store", () => ({
     DramaProjectStoreError: mocks.DramaProjectStoreError,
     createDramaProject: mocks.createDramaProject,
-    deleteDramaProject: mocks.deleteDramaProject,
     findDramaProjectBySourceHandoffId: mocks.findDramaProjectBySourceHandoffId,
     getDramaProject: mocks.getDramaProject,
     listDramaProjectSummaries: mocks.listDramaProjectSummaries,
@@ -72,6 +72,7 @@ describe("drama project service updates", () => {
         mocks.listCreativeConversations.mockResolvedValue([{ id: "conversation-one" }, { id: "conversation-two" }]);
         mocks.listAgentRuns.mockResolvedValue([]);
         mocks.deleteDramaConversationAggregate.mockResolvedValue({ deletedConversations: 1, mediaStorageKeys: ["permanent/agent.png"], dramaProject: { ...project("2026-07-19T08:00:03.000Z", "项目"), creativeConversationId: "conversation-two" } });
+        mocks.deleteDramaProjectAggregates.mockResolvedValue({ deletedConversations: 2, deletedProjects: 1, mediaStorageKeys: ["permanent/project.png"] });
         mocks.findDramaProjectBySourceHandoffId.mockResolvedValue(null);
         mocks.listDramaProjectSummaries.mockResolvedValue([]);
         mocks.createDramaProjectVersion.mockResolvedValue({ id: "version-new", projectId: "drama-one", version: 2, reason: "恢复前自动快照", createdAt: new Date().toISOString() });
@@ -204,14 +205,14 @@ describe("drama project service updates", () => {
         expect(mocks.createDramaProject).not.toHaveBeenCalled();
     });
 
-    it("archives the linked conversation after deleting a project", async () => {
+    it("hard-deletes the project aggregate and reclaims its media", async () => {
         mocks.getDramaProject.mockResolvedValue({ ...project("2026-07-19T08:00:02.000Z", "项目"), creativeConversationId: "conversation-one" });
-        mocks.deleteDramaProject.mockResolvedValue(true);
 
         await deleteDramaProjectForUser("user-one", "drama-one");
 
-        expect(mocks.updateCreativeConversation).toHaveBeenCalledWith("conversation-one", "user-one", { status: "archived" });
-        expect(mocks.deleteUserLocalMediaAssets).toHaveBeenCalled();
+        expect(mocks.deleteDramaProjectAggregates).toHaveBeenCalledWith("user-one", ["drama-one"]);
+        expect(mocks.updateCreativeConversation).not.toHaveBeenCalled();
+        expect(mocks.deleteUserLocalMediaAssets).toHaveBeenCalledWith("user-one", ["permanent/project.png"]);
     });
 
     it("deletes a project-owned drama conversation and returns the replacement project", async () => {

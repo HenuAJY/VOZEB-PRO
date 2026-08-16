@@ -6,17 +6,19 @@ WORKDIR /app/web
 ARG BUILD_NODE_OPTIONS
 ARG NEXT_BUILD_CPUS
 ARG PNPM_VERSION=11.9.0
+ARG NPM_REGISTRY=https://registry.npmjs.org/
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV CI=1
 ENV NODE_OPTIONS=${BUILD_NODE_OPTIONS}
 ENV NEXT_BUILD_CPUS=${NEXT_BUILD_CPUS}
+ENV npm_config_registry=${NPM_REGISTRY}
 ENV PNPM_HOME=/pnpm
 ENV PATH=${PNPM_HOME}:${PATH}
 
 RUN corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate
 
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
-RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile --store-dir=/pnpm/store
+RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile --store-dir=/pnpm/store --registry=${NPM_REGISTRY}
 
 COPY VERSION /app/VERSION
 COPY CHANGELOG.md /app/CHANGELOG.md

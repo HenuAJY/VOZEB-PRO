@@ -20,6 +20,7 @@ export type LocalMediaRegistration = {
     storageProvider?: "local" | "object";
     externalStorageId?: string;
     externalObjectKey?: string;
+    externalObjectOwned?: boolean;
     externalSyncedAt?: string;
     createdAt: string;
     expiresAt?: string;
@@ -56,8 +57,9 @@ export async function registerLocalMediaAsset(input: Omit<LocalMediaRegistration
             `INSERT INTO local_media_assets (
                 storage_key, scope, storage_class, type, owner_user_id, original_name, source,
                 conversation_id, run_id, task_id, project_id, mime_type, bytes, storage_provider,
-                external_storage_id, external_object_key, external_synced_at, created_at, expires_at
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+                external_storage_id, external_object_key, external_object_owned, external_synced_at,
+                created_at, expires_at
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
              ON CONFLICT (storage_key) DO UPDATE SET
                 owner_user_id = EXCLUDED.owner_user_id, original_name = COALESCE(EXCLUDED.original_name, local_media_assets.original_name),
                 source = EXCLUDED.source, conversation_id = COALESCE(EXCLUDED.conversation_id, local_media_assets.conversation_id),
@@ -65,6 +67,7 @@ export async function registerLocalMediaAsset(input: Omit<LocalMediaRegistration
                 project_id = COALESCE(EXCLUDED.project_id, local_media_assets.project_id), mime_type = EXCLUDED.mime_type,
                 bytes = EXCLUDED.bytes, storage_provider = EXCLUDED.storage_provider,
                 external_storage_id = EXCLUDED.external_storage_id, external_object_key = EXCLUDED.external_object_key,
+                external_object_owned = EXCLUDED.external_object_owned,
                 external_synced_at = EXCLUDED.external_synced_at, expires_at = EXCLUDED.expires_at`,
             [
                 asset.storageKey,
@@ -83,6 +86,7 @@ export async function registerLocalMediaAsset(input: Omit<LocalMediaRegistration
                 asset.storageProvider,
                 asset.externalStorageId || null,
                 asset.externalObjectKey || null,
+                asset.externalObjectOwned !== false,
                 asset.externalSyncedAt ? new Date(asset.externalSyncedAt) : null,
                 new Date(asset.createdAt),
                 asset.expiresAt ? new Date(asset.expiresAt) : null,
@@ -306,6 +310,7 @@ function normalizeRegistration(input: Omit<LocalMediaRegistration, "createdAt"> 
         storageProvider: input.storageProvider === "object" ? "object" : "local",
         externalStorageId: optionalText(input.externalStorageId, 160),
         externalObjectKey: optionalText(input.externalObjectKey, 1000),
+        externalObjectOwned: input.externalObjectOwned !== false,
         externalSyncedAt: validIso(input.externalSyncedAt),
         createdAt: validIso(input.createdAt) || new Date().toISOString(),
         expiresAt: validIso(input.expiresAt),
@@ -330,6 +335,7 @@ function mapRegistration(row: Record<string, unknown>): LocalMediaRegistration {
         storageProvider: row.storage_provider === "object" ? "object" : "local",
         externalStorageId: optionalText(row.external_storage_id, 160),
         externalObjectKey: optionalText(row.external_object_key, 1000),
+        externalObjectOwned: row.external_object_owned !== false,
         externalSyncedAt: row.external_synced_at ? databaseIso(row.external_synced_at) : undefined,
         createdAt: databaseIso(row.created_at),
         expiresAt: row.expires_at ? databaseIso(row.expires_at) : undefined,

@@ -108,6 +108,7 @@ async function completeVideoTask(task: VideoTask, resultUrl: string, origin: str
               runId: task.runId,
               taskId: task.id,
               projectId: task.projectId,
+              reusableSourceUrl: resultUrl,
           });
     const completed = await completeReconciledVideoTask(task.id, result);
     if (!completed) {

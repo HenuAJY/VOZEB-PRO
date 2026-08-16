@@ -12,6 +12,8 @@ export type ObjectStorageRuntimeConfig = {
     accessKeyId: string;
     secretAccessKey: string;
     forcePathStyle: boolean;
+    reuseUpstreamMedia: boolean;
+    reuseSourceHosts: string[];
 };
 
 const CACHE_MS = 3_000;
@@ -43,6 +45,8 @@ export async function getObjectStorageAdminSettings(): Promise<ObjectStorageSett
         bucket: stored.bucket,
         prefix: stored.prefix,
         forcePathStyle: stored.forcePathStyle,
+        reuseUpstreamMedia: stored.reuseUpstreamMedia,
+        reuseSourceHosts: stored.reuseSourceHosts,
         hasAccessKeyId: Boolean(stored.accessKeyIdCiphertext),
         hasSecretAccessKey: Boolean(stored.secretAccessKeyCiphertext),
         updatedAt: stored.updatedAt,
@@ -70,6 +74,8 @@ export async function saveObjectStorageAdminSettings(input: ObjectStorageSetting
         accessKeyIdCiphertext,
         secretAccessKeyCiphertext,
         forcePathStyle: input.forcePathStyle === true,
+        reuseUpstreamMedia: input.reuseUpstreamMedia === undefined ? current.reuseUpstreamMedia : input.reuseUpstreamMedia !== false,
+        reuseSourceHosts: input.reuseSourceHosts === undefined ? current.reuseSourceHosts : normalizeSourceHosts(input.reuseSourceHosts),
         createdAt: current.createdAt,
         updatedAt: now,
     });
@@ -102,7 +108,27 @@ function toRuntimeConfig(stored: StoredObjectStorageSettings): ObjectStorageRunt
         accessKeyId: stored.accessKeyIdCiphertext ? decryptSecretValue(stored.accessKeyIdCiphertext) : "",
         secretAccessKey: stored.secretAccessKeyCiphertext ? decryptSecretValue(stored.secretAccessKeyCiphertext) : "",
         forcePathStyle: stored.forcePathStyle,
+        reuseUpstreamMedia: stored.reuseUpstreamMedia,
+        reuseSourceHosts: stored.reuseSourceHosts,
     };
+}
+
+function normalizeSourceHosts(value: unknown) {
+    const values = Array.isArray(value) ? value : [];
+    return Array.from(
+        new Set(
+            values.flatMap((item) => {
+                const source = text(item, 2000).toLowerCase();
+                if (!source) return [];
+                try {
+                    const url = new URL(source.includes("://") ? source : `https://${source}`);
+                    return url.username || url.password || url.pathname !== "/" || url.search || url.hash ? [] : [url.hostname];
+                } catch {
+                    return [];
+                }
+            }),
+        ),
+    ).slice(0, 50);
 }
 
 function resolveSecret(value: unknown, clear: unknown, previous: string) {

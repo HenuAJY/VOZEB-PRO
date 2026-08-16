@@ -28,6 +28,8 @@ const storedSettings = {
     accessKeyIdCiphertext: "encrypted:old-access",
     secretAccessKeyCiphertext: "encrypted:old-secret",
     forcePathStyle: false,
+    reuseUpstreamMedia: true,
+    reuseSourceHosts: ["cdn.example.com"],
     createdAt: "2026-07-24T00:00:00.000Z",
     updatedAt: "2026-07-24T00:00:00.000Z",
 };
@@ -66,6 +68,8 @@ describe("object storage configuration", () => {
                 prefix: "tenant/assets",
                 accessKeyIdCiphertext: "encrypted:old-access",
                 secretAccessKeyCiphertext: "encrypted:old-secret",
+                reuseUpstreamMedia: true,
+                reuseSourceHosts: ["cdn.example.com"],
             }),
         );
         expect(mocks.encrypt).not.toHaveBeenCalled();

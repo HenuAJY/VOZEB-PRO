@@ -5,11 +5,10 @@ import { dramaRichContentToPlainText, normalizeDramaScriptRichContent } from "@/
 import { normalizeDramaImageSize } from "@/lib/drama-image-size";
 import { resolveDramaShotDuration } from "@/lib/server/drama-shot-config";
 import { listAgentRuns } from "@/lib/server/agent-run-store";
-import { CreativeEntityDeletionConflict, deleteDramaConversationAggregate } from "@/lib/server/creative-entity-deletion-store";
+import { CreativeEntityDeletionConflict, deleteDramaConversationAggregate, deleteDramaProjectAggregates } from "@/lib/server/creative-entity-deletion-store";
 import { createCreativeConversation, getCreativeConversation, listCreativeConversations, updateCreativeConversation } from "@/lib/server/creative-runtime-store";
-import { createDramaProject, deleteDramaProject, DramaProjectStoreError, findDramaProjectBySourceHandoffId, getDramaProject, listDramaProjectSummaries, updateDramaProject } from "@/lib/server/drama-project-store";
+import { createDramaProject, DramaProjectStoreError, findDramaProjectBySourceHandoffId, getDramaProject, listDramaProjectSummaries, updateDramaProject } from "@/lib/server/drama-project-store";
 import { createDramaProjectVersion, getDramaProjectVersion, listDramaProjectVersions } from "@/lib/server/drama-project-version-store";
-import { collectLocalMediaStorageKeys } from "@/lib/server/local-media-references";
 import { deleteUserLocalMediaAssets } from "@/lib/server/local-media-storage";
 
 const MAX_PROJECT_BYTES = 2 * 1024 * 1024;
@@ -127,11 +126,10 @@ export async function restoreDramaProjectVersionForUser(userId: string, id: stri
 
 export async function deleteDramaProjectForUser(userId: string, id: string) {
     const projectId = cleanText(id);
-    const current = await getDramaProject(projectId, userId);
-    const deleted = await deleteDramaProject(userId, projectId);
-    if (!deleted) throw new DramaProjectServiceError("短剧项目不存在", 404);
-    if (current?.creativeConversationId) await updateCreativeConversation(current.creativeConversationId, userId, { status: "archived" });
-    if (current) await deleteUserLocalMediaAssets(userId, collectLocalMediaStorageKeys(current));
+    if (!(await getDramaProject(projectId, userId))) throw new DramaProjectServiceError("短剧项目不存在", 404);
+    const result = await deleteDramaProjectAggregates(userId, [projectId]);
+    if (!result.deletedProjects) throw new DramaProjectServiceError("短剧项目不存在", 404);
+    await deleteUserLocalMediaAssets(userId, result.mediaStorageKeys);
 }
 
 export async function deleteDramaAgentConversationForUser(userId: string, projectIdValue: string, conversationIdValue: unknown) {

@@ -25,7 +25,14 @@ vi.mock("@/lib/server/data-adapter", () => ({
     withJsonDataFileLocks: vi.fn(async (_names: string[], callback: () => Promise<unknown>) => callback()),
 }));
 
-import { CreativeEntityDeletionConflict, deleteCanvasAssistantConversationAggregates, deleteCanvasProjectAggregates, deleteCreativeConversationAggregates, deleteDramaConversationAggregate } from "./creative-entity-deletion-store";
+import {
+    CreativeEntityDeletionConflict,
+    deleteCanvasAssistantConversationAggregates,
+    deleteCanvasProjectAggregates,
+    deleteCreativeConversationAggregates,
+    deleteDramaConversationAggregate,
+    deleteDramaProjectAggregates,
+} from "./creative-entity-deletion-store";
 
 describe("creative entity deletion file provider", () => {
     beforeEach(() => {
@@ -57,6 +64,23 @@ describe("creative entity deletion file provider", () => {
         expect(result).toMatchObject({ deletedConversations: 1, deletedProjects: 1 });
         expect(result.mediaStorageKeys).toEqual(expect.arrayContaining(["permanent/canvas-only.png", "permanent/only-one.png"]));
         expect(file<{ projects: Array<{ project: { id: string } }> }>("canvas-projects.json").projects.map((item) => item.project.id)).toEqual(["canvas-two"]);
+        expect(file<{ conversations: Array<{ id: string }> }>("creative-runtime.json").conversations.map((item) => item.id)).toEqual(["conversation-two"]);
+        expect(file<Array<{ id: string }>>("generation-tasks.json").map((item) => item.id)).toEqual(["run-two"]);
+    });
+
+    it("deletes a drama project together with all project conversations and tasks", async () => {
+        const runtime = file<{ conversations: Array<Record<string, unknown>> }>("creative-runtime.json");
+        runtime.conversations[0] = { ...runtime.conversations[0], surface: "drama", projectId: "drama-one" };
+        const tasks = file<Array<Record<string, unknown>>>("generation-tasks.json");
+        tasks[0] = { ...tasks[0], projectId: "drama-one" };
+        const drama = file<{ projects: Array<{ userId: string; project: Record<string, unknown> }> }>("drama-projects.json");
+        drama.projects.push({ userId: "user-one", project: dramaProject("conversation-one") });
+
+        const result = await deleteDramaProjectAggregates("user-one", ["drama-one"]);
+
+        expect(result).toMatchObject({ deletedConversations: 1, deletedProjects: 1 });
+        expect(result.mediaStorageKeys).toEqual(expect.arrayContaining(["permanent/only-one.png", "permanent/shared.png"]));
+        expect(file<{ projects: unknown[] }>("drama-projects.json").projects).toEqual([]);
         expect(file<{ conversations: Array<{ id: string }> }>("creative-runtime.json").conversations.map((item) => item.id)).toEqual(["conversation-two"]);
         expect(file<Array<{ id: string }>>("generation-tasks.json").map((item) => item.id)).toEqual(["run-two"]);
     });
@@ -154,6 +178,30 @@ describe("creative entity deletion file provider", () => {
         const statements = query.mock.calls.map(([sql]) => String(sql)).join("\n");
         for (const table of ["creative_run_events", "generation_logs", "generation_tasks", "creative_conversations"]) expect(statements).toContain(`DELETE FROM ${table}`);
         expect(statements).not.toContain("SELECT *");
+    });
+
+    it("deletes a PostgreSQL drama aggregate in one transaction", async () => {
+        mocks.provider = "postgres";
+        const query = vi.fn(async (sql: string) => {
+            if (sql.includes("FROM canvas_projects") && sql.includes("SELECT")) return { rows: [] };
+            if (sql.includes("SELECT id, project_json FROM drama_projects")) return { rows: [{ id: "drama-one", project_json: dramaProject("conversation-one") }] };
+            if (sql.includes("FROM creative_conversations") && sql.includes("SELECT")) return { rows: [{ id: "conversation-one", surface: "drama", project_id: "drama-one" }] };
+            if (sql.includes("FROM creative_messages")) return { rows: [] };
+            if (sql.includes("FROM generation_tasks") && sql.includes("parent_task_id = ANY")) return { rows: [] };
+            if (sql.includes("FROM generation_tasks") && sql.includes("SELECT")) return { rows: [{ id: "task-one", project_id: "drama-one", payload: { serverUrl: "/api/generation-log-assets/permanent/drama.png" } }] };
+            if (sql.includes("FROM generation_logs") && sql.includes("SELECT")) return { rows: [] };
+            if (sql.includes("FROM creative_assets") || sql.includes("FROM generation_log_assets") || sql.includes("FROM local_media_assets")) return { rows: [] };
+            return { rows: [], rowCount: 1 };
+        });
+        mocks.transaction.mockImplementation(async (callback: (client: { query: typeof query }) => Promise<unknown>) => callback({ query }));
+
+        const result = await deleteDramaProjectAggregates("user-one", ["drama-one"]);
+
+        expect(result).toMatchObject({ deletedConversations: 1, deletedProjects: 1, mediaStorageKeys: ["permanent/drama.png"] });
+        const statements = query.mock.calls.map(([sql]) => String(sql)).join("\n");
+        expect(statements).toContain("DELETE FROM drama_projects");
+        expect(statements).toContain("DELETE FROM creative_conversations");
+        expect(statements).toContain("DELETE FROM generation_tasks");
     });
 
     it("updates the Canvas assistant session list inside the PostgreSQL deletion transaction", async () => {

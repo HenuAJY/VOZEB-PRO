@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
     putFile: vi.fn(),
     deleteObjects: vi.fn(),
     objectExists: vi.fn(),
+    headObject: vi.fn(),
+    getRangeBytes: vi.fn(),
     getBytes: vi.fn(),
     signRead: vi.fn(),
     listObjects: vi.fn(),
@@ -32,6 +34,8 @@ vi.mock("@/lib/server/object-storage-client", () => ({
     putObjectFile: mocks.putFile,
     deleteObjects: mocks.deleteObjects,
     objectExists: mocks.objectExists,
+    headObject: mocks.headObject,
+    getObjectRangeBytes: mocks.getRangeBytes,
     getObjectBytes: mocks.getBytes,
     signObjectRead: mocks.signRead,
     listObjects: mocks.listObjects,
@@ -45,7 +49,18 @@ vi.mock("@/lib/server/local-media-registry", () => ({
 }));
 vi.mock("@/lib/server/local-media-references", () => ({ countLocalMediaReferences: mocks.references }));
 
-import { createExternalMediaReadUrl, createExternalStorageImagePreviewUrl, deleteExternalStorageFiles, listExternalStorageFiles, migrateLocalMediaToObjectStorage, persistExternalMediaIfEnabled } from "./object-storage-service";
+import {
+    createExternalMediaProviderReadUrl,
+    createExternalMediaReadUrl,
+    createExternalStorageImagePreviewUrl,
+    deleteExternalStorageFiles,
+    listExternalStorageFiles,
+    migrateLocalMediaToObjectStorage,
+    persistExternalMediaIfEnabled,
+    inspectReusableExternalMedia,
+    registerReusableExternalMedia,
+    deleteExternalMediaObject,
+} from "./object-storage-service";
 
 const config = {
     id: "default" as const,
@@ -57,6 +72,8 @@ const config = {
     accessKeyId: "access",
     secretAccessKey: "secret",
     forcePathStyle: false,
+    reuseUpstreamMedia: true,
+    reuseSourceHosts: ["cdn.example.com"],
 };
 const registration = {
     storageKey: "permanent/2026/07/24/images/file.png",
@@ -83,6 +100,8 @@ describe("object storage media service", () => {
         mocks.listObjects.mockResolvedValue({ items: [], nextCursor: undefined });
         mocks.signRead.mockResolvedValue("https://oss.example.com/signed");
         mocks.objectExists.mockResolvedValue(true);
+        mocks.headObject.mockResolvedValue({ bytes: 1024, mimeType: "image/png", metadata: { width: "1024", height: "1024" } });
+        mocks.getRangeBytes.mockResolvedValue(Buffer.from("image"));
         mocks.deleteObjects.mockResolvedValue(undefined);
     });
 
@@ -107,6 +126,33 @@ describe("object storage media service", () => {
         mocks.register.mockRejectedValueOnce(new Error("registry failed"));
         await expect(persistExternalMediaIfEnabled({ registration, bytes: Buffer.from("data") })).rejects.toThrow("registry failed");
         expect(mocks.deleteObjects).toHaveBeenCalledWith(config, [objectKey]);
+    });
+
+    it("reuses a verified object from the configured bucket without uploading it again", async () => {
+        const url = "https://media.oss.example.com/new-api/results/image.png?signature=one";
+        const reused = await inspectReusableExternalMedia(url, "image", 20 * 1024 * 1024, "1024x1024");
+
+        expect(reused).toEqual({ key: "new-api/results/image.png", bytes: 1024, mimeType: "image/png", width: 1024, height: 1024 });
+        expect(mocks.headObject).toHaveBeenCalledWith(config, "new-api/results/image.png");
+        expect(mocks.getRangeBytes).not.toHaveBeenCalled();
+        expect(mocks.putBytes).not.toHaveBeenCalled();
+
+        await registerReusableExternalMedia(reused!, registration);
+        expect(mocks.register).toHaveBeenCalledWith(expect.objectContaining({ externalObjectKey: reused!.key, externalObjectOwned: false, storageProvider: "object" }));
+    });
+
+    it("uses trusted CDN hosts but rejects untrusted or mismatched objects", async () => {
+        mocks.headObject.mockResolvedValueOnce({ bytes: 1024, mimeType: "video/mp4", metadata: {} });
+        await expect(inspectReusableExternalMedia("https://cdn.example.com/new-api/video.mp4", "video", 300 * 1024 * 1024)).resolves.toEqual({ key: "new-api/video.mp4", bytes: 1024, mimeType: "video/mp4" });
+        await expect(inspectReusableExternalMedia("https://other.example.com/new-api/video.mp4", "video", 300 * 1024 * 1024)).resolves.toBeNull();
+
+        mocks.headObject.mockResolvedValueOnce({ bytes: 1024, mimeType: "video/mp4", metadata: {} });
+        await expect(inspectReusableExternalMedia("https://cdn.example.com/new-api/image.png", "image", 20 * 1024 * 1024)).resolves.toBeNull();
+    });
+
+    it("keeps externally referenced source objects when their registration is removed", async () => {
+        await expect(deleteExternalMediaObject({ ...registration, storageProvider: "object", externalObjectKey: "new-api/video.mp4", externalObjectOwned: false })).resolves.toBe(false);
+        expect(mocks.deleteObjects).not.toHaveBeenCalled();
     });
 
     it("continues signing existing object media after the write switch is disabled", async () => {
@@ -149,6 +195,14 @@ describe("object storage media service", () => {
         expect(mocks.signRead).toHaveBeenCalledWith(config, expect.objectContaining({ key: videoRegistration.externalObjectKey, expiresIn: 3600 }));
     });
 
+    it("creates a directly reachable signed URL for an upstream provider", async () => {
+        const objectRegistration = { ...registration, storageProvider: "object" as const, externalStorageId: "default", externalObjectKey: "vozeb-pro/media/reference/file.png" };
+
+        await expect(createExternalMediaProviderReadUrl(objectRegistration)).resolves.toBe("https://oss.example.com/signed");
+
+        expect(mocks.signRead).toHaveBeenCalledWith(config, expect.objectContaining({ key: objectRegistration.externalObjectKey, contentDisposition: expect.stringContaining("inline"), expiresIn: 3600 }));
+    });
+
     it("blocks deletion of referenced objects and deletes unregistered objects", async () => {
         const protectedKey = "vozeb-pro/media/reference/protected.png";
         const freeKey = "vozeb-pro/media/reference/free.png";
@@ -180,6 +234,19 @@ describe("object storage media service", () => {
         mocks.listObjects.mockReset().mockResolvedValue({ items: [{ key: attachmentKey, bytes: 8 }], nextCursor: undefined });
         mocks.listByObjectKeys.mockResolvedValue([]);
         await expect(listExternalStorageFiles({ limit: 2, type: "attachment" })).resolves.toMatchObject({ items: [expect.objectContaining({ key: attachmentKey, type: "attachment" })] });
+    });
+
+    it("hides generated preview variants and continues to the original object", async () => {
+        const imageKey = "vozeb-pro/media/reference/original.png";
+        const previewKey = `${imageKey}.vozeb-preview/webp-640.webp`;
+        mocks.listObjects.mockResolvedValueOnce({ items: [{ key: previewKey, bytes: 2 }], nextCursor: "next" }).mockResolvedValueOnce({ items: [{ key: imageKey, bytes: 4 }], nextCursor: undefined });
+
+        const result = await listExternalStorageFiles({ limit: 1 });
+
+        expect(mocks.listObjects).toHaveBeenCalledTimes(2);
+        expect(mocks.listByObjectKeys).toHaveBeenCalledWith([]);
+        expect(result.items).toEqual([expect.objectContaining({ key: imageKey, variant: false })]);
+        expect(result.items.some((item) => item.key.includes(".vozeb-preview/"))).toBe(false);
     });
 
     it("deletes a local source only after object upload and registry update succeed", async () => {
