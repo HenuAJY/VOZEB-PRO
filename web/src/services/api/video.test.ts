@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import axios from "axios";
 
-const mocks = vi.hoisted(() => ({ imageToDataUrl: vi.fn() }));
+const mocks = vi.hoisted(() => ({ imageToDataUrl: vi.fn(), readStoredMediaFile: vi.fn(), uploadGeneratedMediaFile: vi.fn() }));
 
 vi.mock("@/services/api/points", () => ({ refreshUserPointsIfSystem: vi.fn(async () => undefined), syncUserPointsFromHeaders: vi.fn() }));
-vi.mock("@/services/file-storage", () => ({ getMediaBlob: vi.fn(), uploadMediaFile: vi.fn() }));
+vi.mock("@/services/file-storage", () => ({ getMediaBlob: vi.fn(), uploadMediaFile: vi.fn(), readStoredMediaFile: mocks.readStoredMediaFile, uploadGeneratedMediaFile: mocks.uploadGeneratedMediaFile }));
 vi.mock("@/services/image-storage", () => ({ imageToDataUrl: mocks.imageToDataUrl }));
 vi.mock("@/stores/use-config-store", () => ({
     buildApiUrl: vi.fn((baseUrl: string, path: string) => `${baseUrl.replace(/\/$/, "")}/${path.replace(/^\//, "")}`),
@@ -15,7 +15,7 @@ vi.mock("@/stores/use-config-store", () => ({
 import type { AiConfig } from "@/stores/use-config-store";
 import type { ReferenceImage } from "@/types/image";
 import { cancelServerVideoGenerationTask, createServerVideoGenerationTask, createVideoGenerationTask, pollVideoGenerationTask } from "./video";
-import { createUpstreamVideoGenerationTask } from "./video-core";
+import { createUpstreamVideoGenerationTask, storeGeneratedVideo } from "./video-core";
 import { buildCompatibleVideoPayloadVariants, compatibleVideoCreatePaths, compatibleVideoPollPaths, isGlobalAiOpcVideoConfig } from "./video-providers";
 import { normalizeCompatibleVideoDuration, normalizeGlobalAiOpcVideoDuration } from "./video-payloads";
 import { normalizeVideoSeconds } from "./video-support";
@@ -89,6 +89,32 @@ describe("video API service", () => {
         expect(task).toMatchObject({ id: "video-task-2", serverTaskId: "video-task-2", pollPath: "server" });
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(fetchMock.mock.calls[0][0]).toBe("/api/video-generation-tasks");
+    });
+
+    it("reuses a server-persisted video without downloading or uploading it again", async () => {
+        const result = await storeGeneratedVideo({
+            url: "https://cdn.example.com/permanent/result.mp4",
+            remoteUrl: "https://cdn.example.com/permanent/result.mp4",
+            serverUrl: "/api/reference-assets/permanent/result.mp4",
+            storageKey: "permanent/result.mp4",
+            mimeType: "video/mp4",
+            bytes: 4459832,
+            durationMs: 5000,
+        });
+
+        expect(result).toEqual({
+            url: "https://cdn.example.com/permanent/result.mp4",
+            remoteUrl: "https://cdn.example.com/permanent/result.mp4",
+            serverUrl: "/api/reference-assets/permanent/result.mp4",
+            storageKey: "permanent/result.mp4",
+            mimeType: "video/mp4",
+            bytes: 4459832,
+            width: undefined,
+            height: undefined,
+            durationMs: 5000,
+        });
+        expect(mocks.readStoredMediaFile).not.toHaveBeenCalled();
+        expect(mocks.uploadGeneratedMediaFile).not.toHaveBeenCalled();
     });
 
     it("returns a terminal failure when the upstream submission needs manual review", async () => {

@@ -133,13 +133,13 @@ async function failVideoTask(task: VideoTask, error: string, retryable = true) {
 }
 
 async function registerVideoAsset(task: VideoTask) {
-    const url = task.result?.remoteUrl || task.result?.url;
+    const url = task.result?.remoteUrl || task.result?.serverUrl || task.result?.url;
     if (!url) return;
     await registerGenerationTaskAssetsForUser(task.userId, {
         ...task,
         taskId: task.id,
         title: task.prompt?.slice(0, 80) || "生成视频",
-        assets: [{ type: "video", url, mimeType: task.result?.mimeType || "video/mp4", durationMs: task.result?.durationMs }],
+        assets: [{ type: "video", url, storageKey: task.result?.storageKey, remoteUrl: task.result?.remoteUrl, serverUrl: task.result?.serverUrl, mimeType: task.result?.mimeType || "video/mp4", durationMs: task.result?.durationMs }],
     }).catch((error) => console.error("Creative video asset registration failed", error));
 }
 

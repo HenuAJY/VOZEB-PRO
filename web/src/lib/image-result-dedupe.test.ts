@@ -13,4 +13,8 @@ describe("image result dedupe", () => {
     it("keeps genuinely different upstream images", () => {
         expect(dedupeImageResults([{ remoteUrl: "https://cdn.example.com/one.png" }, { remoteUrl: "https://cdn.example.com/two.png" }])).toHaveLength(2);
     });
+
+    it("treats different signatures for one upstream object as one image", () => {
+        expect(dedupeImageResults([{ remoteUrl: "https://cdn.example.com/result.png?X-Amz-Signature=one" }, { remoteUrl: "https://cdn.example.com/result.png?X-Amz-Signature=two" }])).toHaveLength(1);
+    });
 });

@@ -134,15 +134,15 @@ export async function registerGenerationTaskAssetsForUser(
         projectId?: string;
         taskId: string;
         title: string;
-        assets: Array<{ type: "image" | "video" | "audio"; url: string; mimeType?: string; width?: number; height?: number; durationMs?: number; bytes?: number }>;
+        assets: Array<{ type: "image" | "video" | "audio"; url: string; storageKey?: string; remoteUrl?: string; serverUrl?: string; mimeType?: string; width?: number; height?: number; durationMs?: number; bytes?: number }>;
     },
 ) {
     if (!input.conversationId || !input.assets.length) return [];
     await getConversationForUser(userId, input.conversationId);
     return registerCreativeAssets(
         input.assets.map((asset, ordinal) => {
-            const remoteUrl = /^https?:\/\//i.test(asset.url) ? asset.url : undefined;
-            const serverUrl = asset.url.startsWith("/") ? asset.url : undefined;
+            const remoteUrl = asset.remoteUrl || (/^https?:\/\//i.test(asset.url) ? asset.url : undefined);
+            const serverUrl = asset.serverUrl || (asset.url.startsWith("/") ? asset.url : undefined);
             return {
                 userId,
                 conversationId: input.conversationId!,
@@ -151,7 +151,8 @@ export async function registerGenerationTaskAssetsForUser(
                 ordinal,
                 type: asset.type,
                 title: input.title || `生成${asset.type === "image" ? "图片" : asset.type === "video" ? "视频" : "音频"}`,
-                storageKind: serverUrl ? ("local" as const) : ("remote" as const),
+                storageKind: asset.storageKey ? ("object" as const) : serverUrl ? ("local" as const) : ("remote" as const),
+                storageKey: asset.storageKey,
                 remoteUrl,
                 serverUrl,
                 mimeType: asset.mimeType,

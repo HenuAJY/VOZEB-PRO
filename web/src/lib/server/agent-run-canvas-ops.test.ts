@@ -49,6 +49,30 @@ describe("Agent Canvas result operations", () => {
         expect(output?.ops).toContainEqual(expect.objectContaining({ id: "output-run-0-1", metadata: expect.objectContaining({ status: "success", serverUrl: "/two.webp" }) }));
         expect(output?.ops).toContainEqual(expect.objectContaining({ type: "add_node", id: "output-run-0-2", metadata: expect.objectContaining({ status: "error", errorDetails: "第二个上游任务失败" }) }));
     });
+
+    it("uses the copied object's public URL as canvas content and keeps the private route as fallback metadata", () => {
+        const task = imageTask({
+            status: "completed",
+            result: {
+                results: [
+                    {
+                        storageKey: "permanent/result.webp",
+                        remoteUrl: "https://cdn.example.com/result.webp",
+                        serverUrl: "/api/reference-assets/permanent/result.webp",
+                    },
+                ],
+            },
+        });
+
+        const output = taskResultOps("run", 0, task);
+
+        expect(output.ops).toContainEqual(
+            expect.objectContaining({
+                id: "output-run-0-0",
+                metadata: expect.objectContaining({ content: "https://cdn.example.com/result.webp", remoteUrl: "https://cdn.example.com/result.webp", serverUrl: "/api/reference-assets/permanent/result.webp" }),
+            }),
+        );
+    });
 });
 
 function imageTask(patch: Partial<AgentRunTask>): AgentRunTask {

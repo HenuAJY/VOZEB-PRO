@@ -562,7 +562,21 @@ export function creativeResultPrompt(activeAsset: CreativeAsset | undefined, out
 }
 
 function assetsForAssistant(message: CreativeMessage, assetsByMessage: Map<string, CreativeAsset[]>) {
-    return [...(assetsByMessage.get(message.id) || []), ...(message.runId ? assetsByMessage.get(message.runId) || [] : [])].filter((asset, index, list) => list.findIndex((current) => current.id === asset.id) === index);
+    return dedupeCreativeAssetsForDisplay([...(assetsByMessage.get(message.id) || []), ...(message.runId ? assetsByMessage.get(message.runId) || [] : [])]);
+}
+
+export function dedupeCreativeAssetsForDisplay(assets: CreativeAsset[]) {
+    const ids = new Set<string>();
+    const media = new Set<string>();
+    return assets.filter((asset) => {
+        if (ids.has(asset.id)) return false;
+        ids.add(asset.id);
+        const identities = [asset.storageKey, asset.remoteUrl, asset.serverUrl].map((value) => value?.trim()).filter((value): value is string => Boolean(value));
+        if (!identities.length) return true;
+        if (identities.some((identity) => media.has(identity))) return false;
+        identities.forEach((identity) => media.add(identity));
+        return true;
+    });
 }
 
 function CreativeGenerationFailure({ message, onRetry }: { message: string; onRetry: () => Promise<boolean | void> }) {
@@ -768,7 +782,7 @@ function CreativeAssetResults({
 }
 
 function assetUrl(asset: CreativeAsset) {
-    return asset.serverUrl || asset.remoteUrl || "";
+    return asset.remoteUrl || asset.serverUrl || "";
 }
 
 function agentAssetDownloads(assets: CreativeAsset[]): AgentMediaDownload[] {

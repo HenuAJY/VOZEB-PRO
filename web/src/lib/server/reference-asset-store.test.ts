@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
     cleanupExpired: vi.fn(),
+    createExternalPublicUrl: vi.fn(),
     createExternalReadUrl: vi.fn(),
     getRegistration: vi.fn(),
     persistExternal: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("@/lib/server/local-media-storage", () => ({
     REFERENCE_MEDIA_ROOT: "C:\\tmp\\reference-assets",
 }));
 vi.mock("@/lib/server/object-storage-service", () => ({
+    createExternalMediaPublicUrl: mocks.createExternalPublicUrl,
     createExternalMediaProviderReadUrl: mocks.createExternalReadUrl,
     persistExternalMediaIfEnabled: mocks.persistExternal,
 }));
@@ -41,6 +43,7 @@ describe("reference asset lifecycle boundaries", () => {
     it("returns the object storage signed URL for provider reference input", async () => {
         const external = { storageKey: "temporary/2026/01/01/images/file.png", storageProvider: "object", externalObjectKey: "vozeb-pro/media/reference/file.png" };
         mocks.persistExternal.mockResolvedValue(external);
+        mocks.createExternalPublicUrl.mockResolvedValue(null);
         mocks.createExternalReadUrl.mockResolvedValue("https://oss.example.com/signed-reference");
 
         await expect(writeReferenceMediaDataUrl("data:image/png;base64,AAAA", "image", { ownerUserId: "user-one", source: "test" })).resolves.toMatchObject({

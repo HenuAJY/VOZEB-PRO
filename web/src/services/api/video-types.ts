@@ -38,7 +38,18 @@ export type RequestOptions = {
 };
 export type ResolvedVideoMediaUrl = { url: string; remoteUrl?: string };
 
-export type VideoGenerationResult = { blob?: Blob; url?: string; remoteUrl?: string; mimeType?: string; durationMs?: number };
+export type VideoGenerationResult = {
+    blob?: Blob;
+    url?: string;
+    remoteUrl?: string;
+    serverUrl?: string;
+    storageKey?: string;
+    mimeType?: string;
+    bytes?: number;
+    width?: number;
+    height?: number;
+    durationMs?: number;
+};
 export type VideoGenerationTask = { id: string; provider: "openai" | "seedance" | "generation"; model: string; pollPath?: string; resultUrl?: string; serverTaskId?: string; durationSeconds?: number };
 export type VideoGenerationTaskState = { status: "pending" } | { status: "completed"; result: VideoGenerationResult } | { status: "failed"; error: string; canRetry?: boolean; needsReview?: boolean };
 

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CanvasNodeType, type CanvasAssistantSession, type CanvasNodeData } from "../types";
 import { CANVAS_CONFIG_NODE_HEIGHT } from "../constants";
@@ -16,18 +16,21 @@ vi.mock("@/services/image-storage", async (importOriginal) => ({
     uploadImage: mocks.uploadImage,
 }));
 
-import { applyNodeConfigPatch, getGenerationCount, hydrateAssistantImages, hydrateCanvasImages, normalizeCanvasConfigNodeLayout, replaceCanvasNodeMediaMetadata } from "./canvas-page-utils";
+import { applyNodeConfigPatch, getGenerationCount, hydrateAssistantImages, hydrateCanvasImages, normalizeCanvasConfigNodeLayout, replaceCanvasNodeMediaMetadata, uploadGeneratedCanvasImage } from "./canvas-page-utils";
 
 describe("Canvas project hydration", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.readImageMeta.mockResolvedValue({ width: 1024, height: 1024, mimeType: "image/png" });
-        mocks.resolveStoredImageDataUrl.mockImplementation(async (storageKey: string) => {
+        mocks.resolveStoredImageDataUrl.mockImplementation(async (storageKey: string, fallback = "") => {
             if (storageKey === "broken-image") throw new Error("media unavailable");
+            if (/^https?:\/\//i.test(fallback)) return fallback;
             return `/api/reference-assets/${storageKey}`;
         });
         mocks.uploadImage.mockRejectedValue(new Error("upload unavailable"));
     });
+
+    afterEach(() => vi.unstubAllGlobals());
 
     it("keeps the rest of the Canvas usable when one persisted node media fails to hydrate", async () => {
         const valid = imageNode("valid", "valid-image");
@@ -67,6 +70,35 @@ describe("Canvas project hydration", () => {
 
         expect(references?.[0]?.dataUrl).toBe("/api/reference-assets/valid-image");
         expect(references?.[1]).toEqual(sessions[0]?.messages[0]?.references?.[1]);
+    });
+
+    it("uses a copied object's public URL without reading it through the internal media route", async () => {
+        const image = await uploadGeneratedCanvasImage("https://cdn.example.com/vozeb-pro/result.png", "https://cdn.example.com/vozeb-pro/result.png", "/api/generation-log-assets/permanent/result.png", {
+            width: 1280,
+            height: 720,
+            bytes: 2048,
+            mimeType: "image/png",
+        });
+
+        expect(image).toMatchObject({ url: "https://cdn.example.com/vozeb-pro/result.png", storageKey: "permanent/result.png", remoteUrl: "https://cdn.example.com/vozeb-pro/result.png", serverUrl: "/api/generation-log-assets/permanent/result.png" });
+        expect(mocks.uploadImage).not.toHaveBeenCalled();
+        expect(mocks.readImageMeta).not.toHaveBeenCalled();
+    });
+
+    it("restores a generated node from its permanent public URL after a page refresh", async () => {
+        vi.stubGlobal("window", { location: { origin: "http://localhost:3001" } });
+        const node = imageNode("generated", "permanent/2026/08/16/images/result.png");
+        node.metadata = {
+            ...node.metadata,
+            content: "/api/generation-log-assets/permanent/2026/08/16/images/result.png",
+            remoteUrl: "https://oss.example.com/hijoy/media/generation/permanent/2026/08/16/images/result.png",
+            serverUrl: "/api/generation-log-assets/permanent/2026/08/16/images/result.png",
+        };
+
+        const [restored] = await hydrateCanvasImages([node]);
+
+        expect(restored?.metadata?.content).toBe("https://oss.example.com/hijoy/media/generation/permanent/2026/08/16/images/result.png");
+        expect(mocks.resolveStoredImageDataUrl).toHaveBeenCalledWith(node.metadata.storageKey, node.metadata.remoteUrl);
     });
 });
 

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { CreativeAsset, CreativeMessage } from "@/lib/creative-runtime-contract";
 
-import { CreativeMessages, creativeReferenceAction, creativeResultPrompt } from "./creative-messages";
+import { CreativeMessages, creativeReferenceAction, creativeResultPrompt, dedupeCreativeAssetsForDisplay } from "./creative-messages";
 
 describe("creative result references", () => {
     const first = mediaAsset("first");
@@ -42,6 +42,20 @@ describe("creative result references", () => {
 });
 
 describe("CreativeMessages", () => {
+    it("shows one result when separate asset records point to the same stored media", () => {
+        const first = imageAsset({ id: "asset-one", storageKey: "permanent/result.png", remoteUrl: "https://cdn.example.com/result.png" });
+        const duplicate = imageAsset({ id: "asset-two", storageKey: "permanent/result.png", serverUrl: "/api/reference-assets/permanent/result.png" });
+
+        expect(dedupeCreativeAssetsForDisplay([first, duplicate])).toEqual([first]);
+    });
+
+    it("keeps genuinely different generated assets", () => {
+        const first = imageAsset({ id: "asset-one", storageKey: "permanent/one.png" });
+        const second = imageAsset({ id: "asset-two", storageKey: "permanent/two.png" });
+
+        expect(dedupeCreativeAssetsForDisplay([first, second])).toEqual([first, second]);
+    });
+
     it("renders completed assistant markdown instead of showing syntax markers", () => {
         const message: CreativeMessage = {
             id: "assistant-markdown",
@@ -740,5 +754,21 @@ function mediaAsset(id: string): CreativeAsset {
         metadata: {},
         createdAt: 1,
         updatedAt: 1,
+    };
+}
+
+function imageAsset(patch: Partial<CreativeAsset>): CreativeAsset {
+    return {
+        id: "asset",
+        userId: "user",
+        conversationId: "conversation-one",
+        ordinal: 0,
+        type: "image",
+        status: "ready",
+        title: "生成图片",
+        metadata: {},
+        createdAt: 1,
+        updatedAt: 1,
+        ...patch,
     };
 }

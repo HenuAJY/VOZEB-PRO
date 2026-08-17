@@ -89,6 +89,9 @@ describe("provider task config", () => {
         const payload = { code: "204", msg: "登录验证失败" };
         expect(isProviderBusinessError(payload)).toBe(true);
         expect(readProviderError(payload)).toBe("登录验证失败");
+        expect(isProviderBusinessError({ status_code: 429, message: "no available image quota" })).toBe(true);
+        expect(isProviderBusinessError({ response: { statusCode: 502, detail: "图像生成服务触发了速率限制" } })).toBe(true);
+        expect(isProviderBusinessError({ status_code: 200, message: "任务处理中" })).toBe(false);
         expect(isProviderBusinessError({ id: "video_123", status: "queued", error: null })).toBe(false);
     });
 

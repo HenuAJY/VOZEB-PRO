@@ -96,4 +96,27 @@ describe("创作会话素材上传", () => {
         expect(assets[0]).toMatchObject({ type: "image", serverUrl: "/api/generation-log-assets/user/file.png", storageKind: "local" });
         expect(mocks.registerCreativeAssets).toHaveBeenCalledWith([expect.objectContaining({ conversationId: "conversation-one", sourceRunId: "run-one", sourceTaskId: "task-one", metadata: { surface: "chat", projectId: undefined } })]);
     });
+
+    it("keeps the internal media identity while registering its public read URL", async () => {
+        await registerGenerationTaskAssetsForUser("user-one", {
+            conversationId: "conversation-one",
+            runId: "run-one",
+            surface: "chat",
+            taskId: "task-one",
+            title: "商品主图",
+            assets: [
+                {
+                    type: "image",
+                    url: "https://cdn.example.com/vozeb-pro/result.png",
+                    storageKey: "permanent/result.png",
+                    remoteUrl: "https://cdn.example.com/vozeb-pro/result.png",
+                    serverUrl: "/api/generation-log-assets/permanent/result.png",
+                },
+            ],
+        });
+
+        expect(mocks.registerCreativeAssets).toHaveBeenCalledWith([
+            expect.objectContaining({ storageKind: "object", storageKey: "permanent/result.png", remoteUrl: "https://cdn.example.com/vozeb-pro/result.png", serverUrl: "/api/generation-log-assets/permanent/result.png" }),
+        ]);
+    });
 });

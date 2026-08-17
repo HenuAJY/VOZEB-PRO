@@ -1,6 +1,6 @@
 import { createReadStream } from "node:fs";
 
-import { DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client, type ObjectIdentifier } from "@aws-sdk/client-s3";
+import { CopyObjectCommand, DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client, type ObjectIdentifier } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 import { assertObjectStorageConfigured, type ObjectStorageRuntimeConfig } from "@/lib/server/object-storage-config";
@@ -46,6 +46,24 @@ export async function putObjectFile(config: ObjectStorageRuntimeConfig, input: {
     const client = createObjectStorageClient(config);
     try {
         await client.send(new PutObjectCommand({ Bucket: config.bucket, Key: input.key, Body: createReadStream(input.filePath), ContentLength: input.bytes, ContentType: input.contentType, Metadata: input.metadata }));
+    } finally {
+        client.destroy();
+    }
+}
+
+export async function copyObject(config: ObjectStorageRuntimeConfig, input: { sourceKey: string; targetKey: string; contentType?: string; metadata?: Record<string, string> }) {
+    const client = createObjectStorageClient(config);
+    try {
+        await client.send(
+            new CopyObjectCommand({
+                Bucket: config.bucket,
+                Key: input.targetKey,
+                CopySource: encodeURIComponent(`${config.bucket}/${input.sourceKey}`),
+                ContentType: input.contentType,
+                Metadata: input.metadata,
+                MetadataDirective: input.metadata ? "REPLACE" : undefined,
+            }),
+        );
     } finally {
         client.destroy();
     }

@@ -489,6 +489,7 @@ CREATE TABLE IF NOT EXISTS object_storage_settings (
     region text NOT NULL DEFAULT 'us-east-1',
     bucket text NOT NULL DEFAULT '',
     prefix text NOT NULL DEFAULT 'vozeb-pro',
+    public_base_url text NOT NULL DEFAULT '',
     access_key_id_ciphertext text NOT NULL DEFAULT '',
     secret_access_key_ciphertext text NOT NULL DEFAULT '',
     force_path_style boolean NOT NULL DEFAULT false,
@@ -501,6 +502,7 @@ CREATE TABLE IF NOT EXISTS object_storage_settings (
 
 ALTER TABLE object_storage_settings ADD COLUMN IF NOT EXISTS reuse_upstream_media boolean NOT NULL DEFAULT true;
 ALTER TABLE object_storage_settings ADD COLUMN IF NOT EXISTS reuse_source_hosts jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE object_storage_settings ADD COLUMN IF NOT EXISTS public_base_url text NOT NULL DEFAULT '';
 
 INSERT INTO object_storage_settings (id) VALUES ('default') ON CONFLICT (id) DO NOTHING;
 

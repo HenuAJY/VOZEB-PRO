@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { normalizeStoredLog, readPostgresGenerationLogDb } from "./generation-log-repository";
+import { normalizeAssets, normalizeStoredLog, readPostgresGenerationLogDb } from "./generation-log-repository";
 
 function storedLogWithAssets(count: number) {
     return normalizeStoredLog({
@@ -26,12 +26,40 @@ function storedLogWithAssets(count: number) {
 }
 
 describe("generation log asset normalization", () => {
+    it("does not copy the same upstream object twice when URL signatures differ", async () => {
+        const assets = await normalizeAssets(
+            [
+                { type: "image", url: "/api/generation-log-assets/result.png?signature=one" },
+                { type: "image", url: "/api/generation-log-assets/result.png?signature=two" },
+            ],
+            { ownerUserId: "user-1", source: "agent" },
+        );
+
+        expect(assets).toHaveLength(1);
+    });
+
     it("keeps all eight successful images in a workbench batch", () => {
         expect(storedLogWithAssets(8).assets).toHaveLength(8);
     });
 
     it("retains every successful asset in a large provider batch", () => {
         expect(storedLogWithAssets(205).assets).toHaveLength(205);
+    });
+
+    it("keeps the copied public URL as the read URL and retains the internal URL", () => {
+        const log = normalizeStoredLog({
+            ...storedLogWithAssets(1),
+            assets: [
+                {
+                    type: "image",
+                    url: "https://cdn.example.com/vozeb-pro/result.png",
+                    remoteUrl: "https://cdn.example.com/vozeb-pro/result.png",
+                    serverUrl: "/api/generation-log-assets/permanent/result.png",
+                },
+            ],
+        });
+
+        expect(log.assets[0]).toMatchObject({ url: "https://cdn.example.com/vozeb-pro/result.png", remoteUrl: "https://cdn.example.com/vozeb-pro/result.png", serverUrl: "/api/generation-log-assets/permanent/result.png" });
     });
 
     it("persists the public user prompt separately from task prompts", () => {

@@ -9,7 +9,7 @@ import { readJsonDataFile, withJsonDataFileLock, writeJsonDataFile } from "@/lib
 import { normalizeGeneratedImageBytes } from "@/lib/server/generated-image-normalizer";
 import { createDatedMediaPath, GENERATION_MEDIA_ROOT } from "@/lib/server/local-media-storage";
 import { deleteLocalMediaRegistrations, getLocalMediaRegistration, registerLocalMediaAsset } from "@/lib/server/local-media-registry";
-import { deleteExternalMediaObject, inspectReusableExternalMedia, persistExternalMediaIfEnabled, registerReusableExternalMedia } from "@/lib/server/object-storage-service";
+import { copyReusableExternalMedia, createExternalMediaPublicUrl, deleteExternalMediaObject, inspectReusableExternalMedia, persistExternalMediaIfEnabled } from "@/lib/server/object-storage-service";
 import { fetchSafeOutbound } from "@/lib/server/safe-outbound-fetch";
 import { isSafeOutboundUrl } from "@/lib/server/security";
 import type { GenerationLogAsset, GenerationLogDatabase, GenerationLogKind, GenerationLogSource, GenerationLogStatus, StoredGenerationLog } from "./generation-log-types";
@@ -51,11 +51,11 @@ type GenerationAssetContext = { ownerUserId: string; source: string; conversatio
 
 export async function normalizeAssets(assets: Array<Partial<GenerationLogAsset> & { url?: string; targetSize?: string }>, context: GenerationAssetContext) {
     const normalized: GenerationLogAsset[] = [];
-    for (const [assetIndex, asset] of assets.entries()) {
+    for (const [assetIndex, asset] of uniqueGenerationAssets(assets).entries()) {
         const assetContext = { ...context, targetSize: asset.targetSize, assetIndex, assetCount: assets.length };
         const type = asset.type === "video" ? "video" : "image";
         const sourceUrl = (asset.url || "").trim();
-        const remoteUrl = normalizeRemoteUrl(asset.remoteUrl || (isRemoteAssetUrl(sourceUrl) ? sourceUrl : ""));
+        let remoteUrl = normalizeRemoteUrl(asset.remoteUrl || (isRemoteAssetUrl(sourceUrl) ? sourceUrl : ""));
         const existingServerUrl = normalizeServerAssetUrl(asset.serverUrl || (isServerAssetUrl(sourceUrl) ? sourceUrl : ""));
         let serverUrl = existingServerUrl;
         let stored: GenerationLogAsset | null = null;
@@ -64,13 +64,16 @@ export async function normalizeAssets(assets: Array<Partial<GenerationLogAsset> 
             if (!remoteUrl && !serverUrl) continue;
         } else if (sourceUrl.startsWith("data:")) {
             stored = await writeDataUrlAsset(sourceUrl, type, assetContext);
-        } else if (isRemoteAssetUrl(sourceUrl)) {
+        } else if (isRemoteAssetUrl(sourceUrl) && !serverUrl) {
             stored = await writeRemoteAsset(sourceUrl, type, assetContext);
             if (!stored) throw new Error("生成媒体保存到服务器失败");
         }
 
-        if (stored) serverUrl = stored.serverUrl || stored.url;
-        const accessUrl = serverUrl || remoteUrl || sourceUrl;
+        if (stored) {
+            serverUrl = stored.serverUrl || stored.url;
+            remoteUrl = stored.remoteUrl || remoteUrl;
+        }
+        const accessUrl = remoteUrl || serverUrl || sourceUrl;
         if (!accessUrl || accessUrl.startsWith("blob:") || accessUrl.startsWith("data:")) continue;
 
         normalized.push({
@@ -87,6 +90,31 @@ export async function normalizeAssets(assets: Array<Partial<GenerationLogAsset> 
     return normalized;
 }
 
+function uniqueGenerationAssets(assets: Array<Partial<GenerationLogAsset> & { url?: string; targetSize?: string }>) {
+    const seen = new Set<string>();
+    return assets.filter((asset) => {
+        const source = [asset.remoteUrl, asset.url, asset.serverUrl].find((value) => typeof value === "string" && value.trim())?.trim();
+        if (!source) return true;
+        const identity = canonicalGenerationUrl(source);
+        if (seen.has(identity)) return false;
+        seen.add(identity);
+        return true;
+    });
+}
+
+function canonicalGenerationUrl(value: string) {
+    try {
+        const parsed = new URL(value, "http://vozeb.local");
+        const nested = parsed.searchParams.get("url");
+        if (nested && /^https?:\/\//i.test(nested)) return canonicalGenerationUrl(nested);
+        parsed.search = "";
+        parsed.hash = "";
+        return parsed.toString();
+    } catch {
+        return value;
+    }
+}
+
 export async function writeDataUrlAsset(dataUrl: string, type: GenerationLogKind, context: GenerationAssetContext): Promise<GenerationLogAsset | null> {
     const match = dataUrl.match(/^data:([^;,]+);base64,(.+)$/);
     if (!match) return null;
@@ -99,10 +127,10 @@ export async function writeDataUrlAsset(dataUrl: string, type: GenerationLogKind
 
 export async function writeRemoteAsset(url: string, type: GenerationLogKind, context: GenerationAssetContext): Promise<GenerationLogAsset | null> {
     if (!(await isSafeRemoteAssetUrl(url))) return null;
-    const reused = await inspectReusableExternalMedia(url, type, maxServerAssetBytes(type), context.targetSize);
+    const reused = await inspectReusableExternalMedia(url, type, maxServerAssetBytes(type));
     if (reused) {
         const relativePath = createDatedMediaPath("permanent", type, extensionFromMime(reused.mimeType, type));
-        await registerReusableExternalMedia(reused, {
+        const external = await copyReusableExternalMedia(reused, {
             storageKey: relativePath,
             scope: "generation",
             storageClass: "permanent",
@@ -116,7 +144,8 @@ export async function writeRemoteAsset(url: string, type: GenerationLogKind, con
             bytes: reused.bytes,
         });
         const serverUrl = `/api/generation-log-assets/${relativePath.split("/").map(encodeURIComponent).join("/")}`;
-        return { type, url: serverUrl, serverUrl, mimeType: reused.mimeType, bytes: reused.bytes, width: reused.width, height: reused.height };
+        const publicUrl = await createExternalMediaPublicUrl(external);
+        return { type, url: publicUrl || serverUrl, remoteUrl: publicUrl || undefined, serverUrl, mimeType: reused.mimeType, bytes: reused.bytes, width: reused.width, height: reused.height };
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), SERVER_ASSET_DOWNLOAD_TIMEOUT_MS);
@@ -163,7 +192,10 @@ export async function writeAssetBytes(bytes: Buffer, mimeType: string, type: Gen
     };
     const external = await persistExternalMediaIfEnabled({ registration, bytes });
     const serverUrl = `/api/generation-log-assets/${relativePath.split("/").map(encodeURIComponent).join("/")}`;
-    if (external) return { type, url: serverUrl, serverUrl, mimeType, bytes: bytes.length, width: normalized.width, height: normalized.height };
+    if (external) {
+        const publicUrl = await createExternalMediaPublicUrl(external);
+        return { type, url: publicUrl || serverUrl, remoteUrl: publicUrl || undefined, serverUrl, mimeType, bytes: bytes.length, width: normalized.width, height: normalized.height };
+    }
     const filePath = resolve(ASSET_ROOT, relativePath);
     await mkdir(dirname(filePath), { recursive: true });
     await writeFile(filePath, bytes);
@@ -622,7 +654,7 @@ export function normalizeStoredAsset(asset: Partial<GenerationLogAsset> | undefi
     const url = normalizeOptionalText(asset.url, undefined, 4000) || "";
     const remoteUrl = normalizeRemoteUrl(asset.remoteUrl || (isRemoteAssetUrl(url) ? url : ""));
     const serverUrl = normalizeServerAssetUrl(asset.serverUrl || (isServerAssetUrl(url) ? url : ""));
-    const accessUrl = serverUrl || remoteUrl || url;
+    const accessUrl = remoteUrl || serverUrl || url;
     if (!accessUrl) return null;
     return {
         type,

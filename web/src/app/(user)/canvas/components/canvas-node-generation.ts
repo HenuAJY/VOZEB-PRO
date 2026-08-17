@@ -168,7 +168,7 @@ function readReferenceImage(node: CanvasNodeData): ReferenceImage | null {
         type: node.metadata.mimeType || "image/png",
         dataUrl: content,
         storageKey: node.metadata.storageKey,
-        url: serverUrl || remoteUrl || undefined,
+        url: remoteUrl || serverUrl || undefined,
         width: node.metadata.naturalWidth || node.width,
         height: node.metadata.naturalHeight || node.height,
     };

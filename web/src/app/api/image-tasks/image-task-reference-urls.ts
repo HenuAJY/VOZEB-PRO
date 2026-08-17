@@ -1,7 +1,7 @@
 import type { ImageTaskReference } from "@/lib/server/image-task-store";
 import { isRemoteMediaUrl } from "@/lib/browser-media-url";
-import { writeReferenceImageDataUrl } from "@/lib/server/reference-asset-store";
-import { createSignedReferenceAssetUrl, signReferenceAssetInputUrl } from "@/lib/server/reference-asset-access";
+import { writePersistentMediaDataUrl } from "@/lib/server/reference-asset-store";
+import { createSignedReferenceAssetUrl, resolveReferenceAssetPublicUrl, signReferenceAssetInputUrl } from "@/lib/server/reference-asset-access";
 import { resolvePublicRequestOrigin } from "@/lib/server/public-request-origin";
 
 export function referenceRequestUrl(reference: ImageTaskReference, origin = "") {
@@ -19,6 +19,8 @@ export async function publicImageReferenceRequestUrl(reference: ImageTaskReferen
     if (candidates.length) return candidates[0];
     const localCandidate = referenceRequestUrlCandidates(reference, origin).find((value) => /\/api\/reference-assets\//.test(value));
     if (localCandidate) {
+        const publicUrl = await resolveReferenceAssetPublicUrl(localCandidate);
+        if (publicUrl) return publicUrl;
         const signedUrl = signReferenceAssetInputUrl(localCandidate, publicOrigin);
         if (signedUrl !== localCandidate) return signedUrl;
         throw new Error("站内参考素材签名不可用，请配置 VOZEB_PRO_ENCRYPTION_KEY");
@@ -26,7 +28,7 @@ export async function publicImageReferenceRequestUrl(reference: ImageTaskReferen
 
     const dataUrl = (reference.dataUrl || "").trim();
     if (!/^data:image\//i.test(dataUrl)) throw new Error("\u53c2\u8003\u56fe\u9700\u8981\u516c\u7f51\u56fe\u7247 URL\uff0c\u8bf7\u91cd\u65b0\u4e0a\u4f20\u53c2\u8003\u56fe");
-    const asset = await writeReferenceImageDataUrl(dataUrl, { ownerUserId: context.ownerUserId, source: "image-task-reference", taskId: context.taskId });
+    const asset = await writePersistentMediaDataUrl(dataUrl, "image", { ownerUserId: context.ownerUserId, source: "image-task-reference", taskId: context.taskId });
     if (asset.url) return asset.url;
     if (!isExternalPublicOrigin(publicOrigin)) throw new Error("参考图需要公网图片 URL；本地开发 localhost 不能直接提交给上游，请部署后配置 NEXT_PUBLIC_SITE_URL");
     const signedUrl = createSignedReferenceAssetUrl(asset.token, publicOrigin);

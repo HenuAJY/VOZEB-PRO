@@ -24,6 +24,7 @@ const settings = {
     region: "auto",
     bucket: "media",
     prefix: "vozeb-pro",
+    publicBaseUrl: "https://cdn.example.com",
     forcePathStyle: false,
     hasAccessKeyId: true,
     hasSecretAccessKey: true,

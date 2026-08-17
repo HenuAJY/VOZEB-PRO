@@ -15,6 +15,8 @@ import {
     parseImagePayloadOrPoll,
     parseImagePayloadCompat,
     parseImageQueryJson,
+    readFetchError,
+    readImagePayloadError,
     resolveRequestSize,
     resolveResultSize,
     sanitizeConfigs,
@@ -141,10 +143,32 @@ describe("GlobalAiOpc image task paths", () => {
         expect(result?.results?.map((item) => item.dataUrl)).toEqual(["https://cdn.example.com/first.png", "https://cdn.example.com/second.png"]);
     });
 
+    it("treats one result object's URL and base64 fields as the same image", () => {
+        const result = parseImagePayloadCompat({ data: [{ url: "https://cdn.example.com/result.png", b64_json: "a".repeat(128) }] }, "https://provider.example/v1/images/generations", {
+            baseUrl: "https://provider.example/v1",
+            model: "gpt-image-2",
+            apiFormat: "openai",
+        } as never);
+
+        expect(result?.results).toHaveLength(1);
+        expect(result?.dataUrl).toBe("https://cdn.example.com/result.png");
+    });
+
     it("classifies an HTML polling response as an invalid query contract", async () => {
         const response = new Response("<!doctype html><html></html>", { headers: { "content-type": "text/html" } });
 
         await expect(parseImageQueryJson(response)).rejects.toBeInstanceOf(ImageQueryContractError);
+    });
+
+    it("treats provider status_code quota and rate-limit payloads as terminal image errors", () => {
+        expect(readImagePayloadError({ status_code: 429, message: "no available image quota" } as never)).toBe("no available image quota");
+        expect(readImagePayloadError({ response: { status_code: 502, detail: "图像生成服务触发了速率限制" } } as never)).toBe("图像生成服务触发了速率限制");
+    });
+
+    it("reads nested provider errors from non-success HTTP responses", async () => {
+        const response = Response.json({ status_code: 502, data: { detail: "图像生成服务触发了速率限制" } }, { status: 502 });
+
+        await expect(readFetchError(response, "图片生成失败")).resolves.toBe("图像生成服务触发了速率限制");
     });
 
     it("prefers the edit endpoint declared by the channel reference rule", async () => {

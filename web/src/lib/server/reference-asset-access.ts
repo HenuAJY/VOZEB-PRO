@@ -1,6 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { REFERENCE_ASSET_SIGNATURE_PURPOSE } from "@/lib/reference-asset-url";
+import { getLocalMediaRegistration } from "@/lib/server/local-media-registry";
+import { createExternalMediaPublicUrl } from "@/lib/server/object-storage-service";
 
 const SIGNED_URL_TTL_MS = 15 * 60 * 1000;
 const SIGNED_URL_TTL_SECONDS = SIGNED_URL_TTL_MS / 1000;
@@ -32,6 +34,27 @@ export function signReferenceAssetInputUrl(value: string, origin: string, now = 
         .map((part) => decodeURIComponent(part))
         .join("/");
     return createSignedReferenceAssetUrl(token, origin, now) || raw;
+}
+
+export async function resolveReferenceAssetPublicUrl(value: string) {
+    let url: URL;
+    try {
+        url = new URL(value, "https://vozeb.invalid");
+    } catch {
+        return "";
+    }
+    if (!url.pathname.startsWith("/api/reference-assets/")) return "";
+    const token = url.pathname
+        .slice("/api/reference-assets/".length)
+        .split("/")
+        .map((part) => decodeURIComponent(part))
+        .join("/");
+    try {
+        const registration = await getLocalMediaRegistration(token);
+        return registration ? (await createExternalMediaPublicUrl(registration)) || "" : "";
+    } catch {
+        return "";
+    }
 }
 
 export function verifyReferenceAssetSignature(token: string, purpose: string | null, expiresValue: string | null, signature: string | null, now = Date.now()) {

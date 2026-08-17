@@ -211,7 +211,7 @@ export function ConversationAssets({
                                     type="button"
                                     className="block size-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#6268d8]"
                                     onClick={() => {
-                                        const url = asset.serverUrl || asset.remoteUrl;
+                                        const url = asset.remoteUrl || asset.serverUrl;
                                         if (!url || (asset.type !== "image" && asset.type !== "video")) return;
                                         const posterUrl = typeof asset.metadata.coverUrl === "string" ? asset.metadata.coverUrl : undefined;
                                         onPreview({ type: asset.type, url, title: asset.title, posterUrl });
@@ -413,7 +413,7 @@ function PanelEmpty({ icon, text, action }: { icon: React.ReactNode; text: strin
 }
 
 function AssetPreview({ asset }: { asset: CreativeAsset }) {
-    const url = asset.serverUrl || asset.remoteUrl;
+    const url = asset.remoteUrl || asset.serverUrl;
     if (asset.type === "image" && url) return <img src={imagePreviewUrl(url, 320)} alt="" className="size-full object-cover" loading="lazy" />;
     const coverUrl = typeof asset.metadata.coverUrl === "string" ? asset.metadata.coverUrl : "";
     if (asset.type === "video" && coverUrl) return <img src={imagePreviewUrl(coverUrl, 320)} alt="" className="size-full object-cover" loading="lazy" />;

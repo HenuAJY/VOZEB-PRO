@@ -641,8 +641,8 @@ function MediaPreviewModal({ preview, onClose }: { preview?: MediaPreview; onClo
 }
 
 function assetPreview(asset: Asset): MediaPreview | undefined {
-    if (asset.kind === "image") return { kind: "image", title: asset.title, url: asset.data.serverUrl || asset.data.remoteUrl || asset.data.dataUrl };
-    if (asset.kind === "video") return { kind: "video", title: asset.title, url: asset.data.serverUrl || asset.data.remoteUrl || asset.data.url, posterUrl: asset.coverUrl || undefined };
+    if (asset.kind === "image") return { kind: "image", title: asset.title, url: asset.data.remoteUrl || asset.data.dataUrl || asset.data.serverUrl || "" };
+    if (asset.kind === "video") return { kind: "video", title: asset.title, url: asset.data.remoteUrl || asset.data.url || asset.data.serverUrl || "", posterUrl: asset.coverUrl || undefined };
     return undefined;
 }
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getServerMediaBlob, parseServerMediaUrl, uploadServerMedia } from "./server-media-storage";
+import { getServerMediaBlob, parseServerMediaUrl, serverMediaUrl, uploadServerMedia } from "./server-media-storage";
 
 describe("server media storage", () => {
     const fetchMock = vi.fn();
@@ -48,6 +48,10 @@ describe("server media storage", () => {
             storageKey: "permanent/2026/07/27/videos/result.mp4",
             scope: "generation",
         });
+    });
+
+    it("prefers a stable public fallback for a registered storage key", () => {
+        expect(serverMediaUrl("permanent/2026/07/27/images/result.png", "https://cdn.example.com/vozeb-pro/result.png")).toBe("https://cdn.example.com/vozeb-pro/result.png");
     });
 
     it("falls back to the generation route for a legacy storage key without scope", async () => {

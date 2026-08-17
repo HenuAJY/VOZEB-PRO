@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     assertConfigured: vi.fn(),
     putBytes: vi.fn(),
     putFile: vi.fn(),
+    copyObject: vi.fn(),
     deleteObjects: vi.fn(),
     objectExists: vi.fn(),
     headObject: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock("@/lib/server/object-storage-config", () => ({
 vi.mock("@/lib/server/object-storage-client", () => ({
     putObjectBytes: mocks.putBytes,
     putObjectFile: mocks.putFile,
+    copyObject: mocks.copyObject,
     deleteObjects: mocks.deleteObjects,
     objectExists: mocks.objectExists,
     headObject: mocks.headObject,
@@ -51,6 +53,7 @@ vi.mock("@/lib/server/local-media-references", () => ({ countLocalMediaReference
 
 import {
     createExternalMediaProviderReadUrl,
+    createExternalMediaPublicUrl,
     createExternalMediaReadUrl,
     createExternalStorageImagePreviewUrl,
     deleteExternalStorageFiles,
@@ -58,6 +61,7 @@ import {
     migrateLocalMediaToObjectStorage,
     persistExternalMediaIfEnabled,
     inspectReusableExternalMedia,
+    copyReusableExternalMedia,
     registerReusableExternalMedia,
     deleteExternalMediaObject,
 } from "./object-storage-service";
@@ -69,6 +73,7 @@ const config = {
     region: "auto",
     bucket: "media",
     prefix: "vozeb-pro",
+    publicBaseUrl: "https://cdn.example.com/media",
     accessKeyId: "access",
     secretAccessKey: "secret",
     forcePathStyle: false,
@@ -103,6 +108,7 @@ describe("object storage media service", () => {
         mocks.headObject.mockResolvedValue({ bytes: 1024, mimeType: "image/png", metadata: { width: "1024", height: "1024" } });
         mocks.getRangeBytes.mockResolvedValue(Buffer.from("image"));
         mocks.deleteObjects.mockResolvedValue(undefined);
+        mocks.copyObject.mockResolvedValue(undefined);
     });
 
     afterAll(async () => {
@@ -130,7 +136,7 @@ describe("object storage media service", () => {
 
     it("reuses a verified object from the configured bucket without uploading it again", async () => {
         const url = "https://media.oss.example.com/new-api/results/image.png?signature=one";
-        const reused = await inspectReusableExternalMedia(url, "image", 20 * 1024 * 1024, "1024x1024");
+        const reused = await inspectReusableExternalMedia(url, "image", 20 * 1024 * 1024);
 
         expect(reused).toEqual({ key: "new-api/results/image.png", bytes: 1024, mimeType: "image/png", width: 1024, height: 1024 });
         expect(mocks.headObject).toHaveBeenCalledWith(config, "new-api/results/image.png");
@@ -139,6 +145,25 @@ describe("object storage media service", () => {
 
         await registerReusableExternalMedia(reused!, registration);
         expect(mocks.register).toHaveBeenCalledWith(expect.objectContaining({ externalObjectKey: reused!.key, externalObjectOwned: false, storageProvider: "object" }));
+    });
+
+    it("copies a reusable object inside object storage without downloading it", async () => {
+        const source = { key: "transfers/source.png", bytes: 1024, mimeType: "image/png" };
+        await copyReusableExternalMedia(source, registration);
+
+        expect(mocks.copyObject).toHaveBeenCalledWith(config, expect.objectContaining({ sourceKey: source.key, targetKey: "vozeb-pro/media/reference/permanent/2026/07/24/images/file.png" }));
+        expect(mocks.getBytes).not.toHaveBeenCalled();
+        expect(mocks.getRangeBytes).not.toHaveBeenCalled();
+        expect(mocks.putBytes).not.toHaveBeenCalled();
+        expect(mocks.register).toHaveBeenCalledWith(expect.objectContaining({ externalObjectOwned: true, externalObjectKey: "vozeb-pro/media/reference/permanent/2026/07/24/images/file.png" }));
+    });
+
+    it("builds a stable public URL only for owned permanent objects", async () => {
+        const objectRegistration = { ...registration, storageProvider: "object" as const, externalStorageId: "default", externalObjectKey: "vozeb-pro/media/generation/图片 one.png", externalObjectOwned: true };
+
+        await expect(createExternalMediaPublicUrl(objectRegistration)).resolves.toBe("https://cdn.example.com/media/vozeb-pro/media/generation/%E5%9B%BE%E7%89%87%20one.png");
+        await expect(createExternalMediaPublicUrl({ ...objectRegistration, externalObjectOwned: false })).resolves.toBeNull();
+        await expect(createExternalMediaPublicUrl({ ...objectRegistration, expiresAt: "2026-07-25T00:00:00.000Z" })).resolves.toBeNull();
     });
 
     it("uses trusted CDN hosts but rejects untrusted or mismatched objects", async () => {

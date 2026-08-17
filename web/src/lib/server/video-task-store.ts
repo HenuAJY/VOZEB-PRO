@@ -23,7 +23,7 @@ export type VideoTask = GenerationTaskContext & {
     prompt?: string;
     attempts?: GenerationAttempt[];
     polling?: { lastAttemptAt?: number; nextAttemptAt?: number };
-    result?: { url?: string; remoteUrl?: string; mimeType?: string; durationMs?: number };
+    result?: { url?: string; remoteUrl?: string; serverUrl?: string; storageKey?: string; mimeType?: string; durationMs?: number };
     error?: string;
     retryable?: boolean;
 };

@@ -47,6 +47,7 @@ export type ImageApiResponse = {
 export type ImageTaskMediaResult = {
     dataUrl: string;
     remoteUrl?: string;
+    storageKey?: string;
     width?: number;
     height?: number;
     bytes?: number;

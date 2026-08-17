@@ -19,4 +19,19 @@ describe("agentTaskResultItems", () => {
         expect(agentTaskResultItems({ task: { result: { data: { videos: [{ url: "one.mp4" }, { url: "two.mp4" }] } } } })).toEqual([{ url: "one.mp4" }, { url: "two.mp4" }]);
         expect(agentTaskResultItems({ output: { assets: [{ url: "one.png" }] } })).toEqual([{ url: "one.png" }]);
     });
+
+    it("keeps one media result when wrappers expose the same stored object through aliases", () => {
+        expect(
+            agentTaskResultItems({
+                results: [
+                    { storageKey: "permanent/result.png", remoteUrl: "https://cdn.example.com/result.png", serverUrl: "/api/reference-assets/permanent/result.png" },
+                    { storageKey: "permanent/result.png", url: "/api/reference-assets/permanent/result.png" },
+                ],
+            }),
+        ).toHaveLength(1);
+    });
+
+    it("keeps distinct stored media results", () => {
+        expect(agentTaskResultItems({ results: [{ storageKey: "permanent/one.png" }, { storageKey: "permanent/two.png" }] })).toHaveLength(2);
+    });
 });

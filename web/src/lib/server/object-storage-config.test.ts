@@ -25,6 +25,7 @@ const storedSettings = {
     region: "cn-test-1",
     bucket: "media",
     prefix: "vozeb-pro",
+    publicBaseUrl: "https://cdn.example.com/media",
     accessKeyIdCiphertext: "encrypted:old-access",
     secretAccessKeyCiphertext: "encrypted:old-secret",
     forcePathStyle: false,
@@ -66,6 +67,7 @@ describe("object storage configuration", () => {
                 enabled: true,
                 endpoint: "https://oss.example.com",
                 prefix: "tenant/assets",
+                publicBaseUrl: "https://cdn.example.com/media",
                 accessKeyIdCiphertext: "encrypted:old-access",
                 secretAccessKeyCiphertext: "encrypted:old-secret",
                 reuseUpstreamMedia: true,
@@ -79,6 +81,7 @@ describe("object storage configuration", () => {
         await expect(saveObjectStorageAdminSettings({ enabled: false, endpoint: "ftp://oss.example.com", region: "auto", bucket: "media", prefix: "vozeb-pro", forcePathStyle: false })).rejects.toThrow("Endpoint");
         mocks.read.mockResolvedValue({ ...storedSettings, accessKeyIdCiphertext: "", secretAccessKeyCiphertext: "" });
         await expect(saveObjectStorageAdminSettings({ enabled: true, endpoint: "", region: "auto", bucket: "media", prefix: "vozeb-pro", forcePathStyle: false })).rejects.toThrow("Access Key");
+        await expect(saveObjectStorageAdminSettings({ enabled: false, endpoint: "", region: "auto", bucket: "media", prefix: "vozeb-pro", publicBaseUrl: "https://cdn.example.com/media?token=one", forcePathStyle: false })).rejects.toThrow("公网访问地址");
     });
 
     it("does not let an old in-flight read overwrite the cache after a switch change", async () => {

@@ -32,6 +32,7 @@ export async function PATCH(request: Request) {
             region: stringValue(body.region),
             bucket: stringValue(body.bucket),
             prefix: stringValue(body.prefix),
+            publicBaseUrl: typeof body.publicBaseUrl === "string" ? body.publicBaseUrl : undefined,
             forcePathStyle: body.forcePathStyle === true,
             reuseUpstreamMedia: typeof body.reuseUpstreamMedia === "boolean" ? body.reuseUpstreamMedia : undefined,
             reuseSourceHosts: stringList(body.reuseSourceHosts),

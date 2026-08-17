@@ -129,7 +129,7 @@ function normalizeNode(node: Record<string, unknown>, id: string, type: string):
         metadata: {
             size: optionalText(metadata.size),
             content: safeNodeContent(metadata.content) || safeNodeContent(metadata.prompt),
-            url: safeMediaUrl(metadata.serverUrl) || safeMediaUrl(metadata.remoteUrl) || safeMediaUrl(metadata.url),
+            url: safeMediaUrl(metadata.remoteUrl) || safeMediaUrl(metadata.url) || safeMediaUrl(metadata.serverUrl),
             naturalWidth: positiveNumber(metadata.naturalWidth),
             naturalHeight: positiveNumber(metadata.naturalHeight),
         },
@@ -158,7 +158,7 @@ function optionalText(value: unknown) {
 
 function safeMediaUrl(value: unknown) {
     const url = optionalText(value);
-    return url && (url.startsWith("/api/reference-assets/") || url.startsWith("/api/generation-log-assets/")) ? url : undefined;
+    return url && (/^https?:\/\//i.test(url) || url.startsWith("/api/reference-assets/") || url.startsWith("/api/generation-log-assets/")) ? url : undefined;
 }
 
 function safeNodeContent(value: unknown) {

@@ -6,12 +6,15 @@ import { writeReferenceMediaFile } from "@/lib/server/reference-asset-store";
 import { downloadMediaToFile } from "@/lib/server/media-download";
 import { mediaFileExtension } from "@/lib/media-file";
 import { createDatedMediaPath } from "@/lib/server/local-media-storage";
-import { inspectReusableExternalMedia, registerReusableExternalMedia } from "@/lib/server/object-storage-service";
+import { copyReusableExternalMedia, createExternalMediaPublicUrl, inspectReusableExternalMedia } from "@/lib/server/object-storage-service";
 
 const MAX_VIDEO_BYTES = 300 * 1024 * 1024;
 
 export type NormalizedVideoResult = {
     url: string;
+    remoteUrl?: string;
+    serverUrl?: string;
+    storageKey?: string;
     mimeType: string;
     durationMs?: number;
 };
@@ -34,7 +37,7 @@ export async function normalizeVideoResult(input: {
     const reused = await inspectReusableExternalMedia(input.reusableSourceUrl || input.url, "video", MAX_VIDEO_BYTES);
     if (reused) {
         const token = createDatedMediaPath("permanent", "video", `.${mediaFileExtension(reused.mimeType, reused.key, "mp4")}`);
-        await registerReusableExternalMedia(reused, {
+        const external = await copyReusableExternalMedia(reused, {
             storageKey: token,
             scope: "reference",
             storageClass: "permanent",
@@ -48,8 +51,13 @@ export async function normalizeVideoResult(input: {
             mimeType: reused.mimeType,
             bytes: reused.bytes,
         });
+        const serverUrl = `/api/reference-assets/${token.split("/").map(encodeURIComponent).join("/")}`;
+        const publicUrl = await createExternalMediaPublicUrl(external);
         return {
-            url: `/api/reference-assets/${token.split("/").map(encodeURIComponent).join("/")}`,
+            url: publicUrl || serverUrl,
+            remoteUrl: publicUrl || undefined,
+            serverUrl,
+            storageKey: token,
             mimeType: reused.mimeType,
             ...(normalizeRequestedDuration(input.requestedDurationSeconds) ? { durationMs: normalizeRequestedDuration(input.requestedDurationSeconds)! * 1000 } : {}),
         } satisfies NormalizedVideoResult;

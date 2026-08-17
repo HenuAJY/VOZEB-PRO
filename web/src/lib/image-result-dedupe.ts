@@ -26,8 +26,20 @@ function mediaAliases(value?: string) {
     try {
         const parsed = new URL(normalized, "http://vozeb.local");
         const source = parsed.searchParams.get("url")?.trim();
-        return source && /^https?:\/\//i.test(source) ? [normalized, source] : [normalized];
+        const values = source && /^https?:\/\//i.test(source) ? [normalized, source] : [normalized];
+        return Array.from(new Set(values.flatMap((item) => [item, withoutQuery(item)])));
     } catch {
         return [normalized];
+    }
+}
+
+function withoutQuery(value: string) {
+    try {
+        const parsed = new URL(value, "http://vozeb.local");
+        parsed.search = "";
+        parsed.hash = "";
+        return parsed.pathname.startsWith("/") && !/^https?:\/\//i.test(value) ? parsed.pathname : parsed.toString();
+    } catch {
+        return value;
     }
 }

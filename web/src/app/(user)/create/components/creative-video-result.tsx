@@ -292,5 +292,5 @@ function validDimensions(asset: Pick<CreativeAsset, "width" | "height">) {
 }
 
 function assetUrl(asset: CreativeAsset) {
-    return asset.serverUrl || asset.remoteUrl || "";
+    return asset.remoteUrl || asset.serverUrl || "";
 }

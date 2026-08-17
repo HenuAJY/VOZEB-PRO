@@ -86,7 +86,13 @@ export function isProviderBusinessError(value: unknown) {
     if (record.ok === false || record.success === false) return true;
 
     const message = readProviderError(value);
-    if (message && /失败|错误|无效|未授权|验证|禁止|过期|不足|不存在|拒绝|异常|error|fail|invalid|unauthorized|forbidden|expired|insufficient|not found|denied|unsupported/i.test(message)) return true;
+    if (message && /失败|错误|无效|未授权|验证|禁止|过期|不足|不存在|拒绝|异常|限流|速率限制|额度|配额|error|fail|invalid|unauthorized|forbidden|expired|insufficient|not found|denied|unsupported|rate.?limit|quota/i.test(message)) return true;
+
+    const statusCode = findString(value, new Set(["status_code", "statusCode"]));
+    if (statusCode) {
+        const normalized = Number(statusCode);
+        if (Number.isFinite(normalized) && (normalized < 200 || normalized >= 300)) return true;
+    }
 
     const code = record.code;
     if (code === undefined || code === null || code === "" || !message) return false;

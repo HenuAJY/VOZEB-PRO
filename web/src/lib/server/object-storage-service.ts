@@ -11,7 +11,7 @@ import { countLocalMediaReferences } from "@/lib/server/local-media-references";
 import { runImageVariantTaskOnce } from "@/lib/server/media-image-variant-cache";
 import { mediaContentDisposition, requestedImageVariant } from "@/lib/server/local-media-response";
 import { deleteLocalMediaRegistrations, listLocalMediaMigrationRegistrations, listMediaRegistrationsByExternalObjectKeys, registerLocalMediaAsset, type LocalMediaRegistration } from "@/lib/server/local-media-registry";
-import { deleteObjects, getObjectBytes, getObjectRangeBytes, headObject, listObjects, objectExists, putObjectBytes, putObjectFile, signObjectRead, testObjectStorageConnection } from "@/lib/server/object-storage-client";
+import { copyObject, deleteObjects, getObjectBytes, getObjectRangeBytes, headObject, listObjects, objectExists, putObjectBytes, putObjectFile, signObjectRead, testObjectStorageConnection } from "@/lib/server/object-storage-client";
 import { assertObjectStorageConfigured, getObjectStorageRuntimeConfig, type ObjectStorageRuntimeConfig } from "@/lib/server/object-storage-config";
 
 const MAX_INPUT_PIXELS = 100_000_000;
@@ -35,7 +35,7 @@ export type ReusableExternalMedia = {
     height?: number;
 };
 
-export async function inspectReusableExternalMedia(url: string, expectedType: "image" | "video", maxBytes: number, targetSize?: string): Promise<ReusableExternalMedia | null> {
+export async function inspectReusableExternalMedia(url: string, expectedType: "image" | "video", maxBytes: number): Promise<ReusableExternalMedia | null> {
     const config = await getObjectStorageRuntimeConfig();
     if (!config.enabled || !config.reuseUpstreamMedia) return null;
     const key = reusableObjectKey(config, url);
@@ -46,22 +46,13 @@ export async function inspectReusableExternalMedia(url: string, expectedType: "i
     if (detectedType !== expectedType) return null;
     const mimeType = object.mimeType || mediaMimeType(key);
     if (!mimeType?.startsWith(`${expectedType}/`)) return null;
-    if (expectedType !== "image") return { key, bytes: object.bytes, mimeType };
-    const required = exactSize(targetSize);
-    if (!required) return { key, bytes: object.bytes, mimeType };
-    const width = positiveInteger(object.metadata.width);
-    const height = positiveInteger(object.metadata.height);
-    if (width && height) return width === required.width && height === required.height ? { key, bytes: object.bytes, mimeType, width, height } : null;
-    try {
-        const metadata = await sharp(await getObjectRangeBytes(config, key, 256 * 1024 - 1), { failOn: "none" }).metadata();
-        if (metadata.width !== required.width || metadata.height !== required.height) return null;
-        return { key, bytes: object.bytes, mimeType, width: metadata.width, height: metadata.height };
-    } catch {
-        return null;
-    }
+    return { key, bytes: object.bytes, mimeType, width: positiveInteger(object.metadata.width), height: positiveInteger(object.metadata.height) };
 }
 
-export function registerReusableExternalMedia(media: ReusableExternalMedia, registration: Omit<LocalMediaRegistration, "createdAt" | "storageProvider" | "externalStorageId" | "externalObjectKey" | "externalObjectOwned" | "externalSyncedAt"> & { createdAt?: string }) {
+export function registerReusableExternalMedia(
+    media: ReusableExternalMedia,
+    registration: Omit<LocalMediaRegistration, "createdAt" | "storageProvider" | "externalStorageId" | "externalObjectKey" | "externalObjectOwned" | "externalSyncedAt"> & { createdAt?: string },
+) {
     return registerLocalMediaAsset({
         ...registration,
         mimeType: media.mimeType,
@@ -72,6 +63,33 @@ export function registerReusableExternalMedia(media: ReusableExternalMedia, regi
         externalObjectOwned: false,
         externalSyncedAt: new Date().toISOString(),
     });
+}
+
+export async function copyReusableExternalMedia(
+    media: ReusableExternalMedia,
+    registration: Omit<LocalMediaRegistration, "createdAt" | "storageProvider" | "externalStorageId" | "externalObjectKey" | "externalObjectOwned" | "externalSyncedAt"> & { createdAt?: string },
+) {
+    const config = await getObjectStorageRuntimeConfig();
+    if (!config.enabled) throw new Error("外部存储未启用，无法复制上游媒体");
+    assertObjectStorageConfigured(config);
+    const objectKey = mediaObjectKey(config, registration.scope, registration.storageKey);
+    const metadata = { "storage-key": encodeURIComponent(registration.storageKey).slice(0, 1800), scope: registration.scope };
+    await copyObject(config, { sourceKey: media.key, targetKey: objectKey, contentType: media.mimeType, metadata });
+    try {
+        return await registerLocalMediaAsset({
+            ...registration,
+            mimeType: media.mimeType,
+            bytes: media.bytes,
+            storageProvider: "object",
+            externalStorageId: config.id,
+            externalObjectKey: objectKey,
+            externalObjectOwned: true,
+            externalSyncedAt: new Date().toISOString(),
+        });
+    } catch (error) {
+        await deleteObjects(config, [objectKey]).catch(() => undefined);
+        throw error;
+    }
 }
 
 export async function persistExternalMediaIfEnabled(input: ExternalMediaWriteInput) {
@@ -110,6 +128,18 @@ export async function createExternalMediaReadUrl(request: Request, registration:
         contentDisposition: mediaContentDisposition(download ? "attachment" : "inline", registration.originalName || basename(registration.storageKey), registration.mimeType, download ? registration.storageKey : ""),
         expiresIn: registration.type === "video" || registration.type === "audio" ? STREAMING_MEDIA_READ_URL_TTL_SECONDS : IMAGE_ORIGINAL_READ_URL_TTL_SECONDS,
     });
+}
+
+export async function createExternalMediaPublicUrl(registration: LocalMediaRegistration) {
+    if (registration.storageProvider !== "object" || !registration.externalObjectKey) return null;
+    if (registration.expiresAt || registration.externalObjectOwned === false) return null;
+    const config = await getObjectStorageRuntimeConfig();
+    assertRegistrationConfig(config, registration);
+    if (!config.publicBaseUrl) return null;
+    return `${config.publicBaseUrl}/${registration.externalObjectKey
+        .split("/")
+        .map((segment) => encodeURIComponent(segment))
+        .join("/")}`;
 }
 
 export async function createExternalMediaProviderReadUrl(registration: LocalMediaRegistration) {
@@ -397,13 +427,6 @@ function safeObjectSegments(pathname: string) {
     } catch {
         return [];
     }
-}
-
-function exactSize(value: unknown) {
-    const match = typeof value === "string" ? value.trim().match(/^(\d+)x(\d+)$/i) : null;
-    const width = Number(match?.[1]);
-    const height = Number(match?.[2]);
-    return Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0 ? { width, height } : null;
 }
 
 function positiveInteger(value: unknown) {

@@ -1,9 +1,9 @@
 "use client";
 
-import { browserReadableMediaUrl } from "@/lib/browser-media-url";
 import { readImageMeta } from "@/lib/image-utils";
 import { resolveImageUrl, resolveStoredImageDataUrl, uploadImage, type UploadedImage } from "@/services/image-storage";
 import { resolveMediaUrl, type UploadedFile } from "@/services/file-storage";
+import { parseServerMediaUrl } from "@/services/server-media-storage";
 import { defaultConfig, type AiConfig } from "@/stores/use-config-store";
 import type { ReferenceImage } from "@/types/image";
 import { CANVAS_CONFIG_NODE_HEIGHT, NODE_DEFAULT_SIZE } from "../constants";
@@ -33,15 +33,20 @@ export async function uploadCanvasImage(input: string | Blob): Promise<UploadedI
     return { ...image, url: await resolveStoredImageDataUrl(image.storageKey, image.url) };
 }
 
-export async function uploadGeneratedCanvasImage(url: string, remoteFallback = "", serverFallback = ""): Promise<UploadedImage> {
+export async function uploadGeneratedCanvasImage(url: string, remoteFallback = "", serverFallback = "", details: { width?: number; height?: number; bytes?: number; mimeType?: string } = {}): Promise<UploadedImage> {
     const remoteUrl = isRemoteGeneratedUrl(remoteFallback) ? remoteFallback : isRemoteGeneratedUrl(url) ? url : "";
     const serverUrl = isServerGeneratedUrl(serverFallback) ? serverFallback : isServerGeneratedUrl(url) ? url : "";
+    const serverReference = parseServerMediaUrl(serverUrl);
+    if (remoteUrl && serverReference) {
+        const meta = details.width && details.height ? { width: details.width, height: details.height, mimeType: details.mimeType || "image/png" } : await readImageMeta(remoteUrl);
+        return { url: remoteUrl, storageKey: serverReference.storageKey, remoteUrl, serverUrl: serverReference.url, width: meta.width, height: meta.height, bytes: details.bytes || 0, mimeType: details.mimeType || meta.mimeType };
+    }
     const localUrl = isLocalGeneratedUrl(url) ? url : "";
     const candidates = Array.from(new Set([serverUrl, localUrl, url, remoteUrl].filter(Boolean)));
     for (const candidate of candidates) {
         try {
             const image = await uploadCanvasImage(candidate);
-            return { ...image, remoteUrl: remoteUrl || undefined, serverUrl: image.serverUrl || serverUrl || image.url };
+            return { ...image, url: remoteUrl || (isRemoteGeneratedUrl(url) ? url : image.url), remoteUrl: remoteUrl || undefined, serverUrl: image.serverUrl || serverUrl || image.url };
         } catch {
             // Try the next fallback source.
         }
@@ -63,7 +68,7 @@ export function canvasNodeReferenceImage(node: CanvasNodeData): ReferenceImage {
         type: node.metadata?.mimeType || "image/png",
         dataUrl: content,
         storageKey: node.metadata?.storageKey,
-        url: serverUrl || remoteUrl || undefined,
+        url: remoteUrl || serverUrl || undefined,
         remoteUrl: remoteUrl || undefined,
         serverUrl: serverUrl || undefined,
         width: node.metadata?.naturalWidth || node.width,
@@ -220,8 +225,8 @@ export function generatedContentFallback(content?: string, remoteFallback?: stri
     const localValue = value.startsWith("data:") ? value : "";
     const remoteUrl = isRemoteGeneratedUrl(remoteFallback || "") ? remoteFallback || "" : isRemoteGeneratedUrl(value) ? value : "";
     const serverUrl = isServerGeneratedUrl(serverFallback || "") ? serverFallback || "" : isServerGeneratedUrl(value) ? value : "";
-    const fallback = serverUrl || localValue || (value && !value.startsWith("blob:") ? value : "") || remoteUrl;
-    return browserReadableMediaUrl(fallback);
+    const fallback = remoteUrl || localValue || (value && !value.startsWith("blob:") ? value : "") || serverUrl;
+    return fallback;
 }
 
 export async function hydrateAssistantImages(sessions: CanvasAssistantSession[]) {

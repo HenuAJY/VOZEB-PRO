@@ -38,6 +38,7 @@ export type StoredImageTaskMediaResult = {
     dataUrl: string;
     remoteUrl?: string;
     serverUrl?: string;
+    storageKey?: string;
     width?: number;
     height?: number;
     bytes?: number;

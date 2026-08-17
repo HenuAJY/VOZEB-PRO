@@ -14,8 +14,11 @@ web/.data
 web/.e2e-artifacts
 web/.tmp
 web/node_modules
+node_modules
 web/out
 web/playwright-report
 *.log
+*.tar
+*.tar.gz
 .env*
 !.env.example

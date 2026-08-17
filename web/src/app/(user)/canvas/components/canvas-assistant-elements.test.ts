@@ -158,6 +158,17 @@ describe("Canvas Agent current-turn references", () => {
         ).toMatchObject({ url: "/api/generation-log-assets/permanent/2026/07/28/images/person.png" });
     });
 
+    it("keeps a copied object's public URL instead of rebuilding a private reference route", () => {
+        expect(
+            compactMetadata(CanvasNodeType.Image, {
+                content: "/api/reference-assets/permanent/2026/07/28/images/person.png",
+                remoteUrl: "https://cdn.example.com/vozeb/person.png",
+                serverUrl: "/api/reference-assets/permanent/2026/07/28/images/person.png",
+                storageKey: "permanent/2026/07/28/images/person.png",
+            }),
+        ).toMatchObject({ url: "https://cdn.example.com/vozeb/person.png" });
+    });
+
     it("keeps media prompts but never serializes data or blob media bodies", () => {
         const largePayload = `data:image/png;base64,${"canvas-binary-marker".repeat(40_000)}`;
         const large = compactMetadata(CanvasNodeType.Image, { content: largePayload, prompt: "保留人物并改成夜景", status: "success", model: "image-model" });

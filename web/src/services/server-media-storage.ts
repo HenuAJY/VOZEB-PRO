@@ -38,6 +38,7 @@ export async function uploadServerMedia(input: string | Blob, type: ServerMediaT
 }
 
 export function serverMediaUrl(storageKey?: string, fallback = "") {
+    if (/^https?:\/\//i.test(fallback)) return fallback;
     const direct = parseServerMediaUrl(storageKey || "");
     if (direct) return direct.url;
     const key = (storageKey || "").trim().replace(/\\/g, "/");

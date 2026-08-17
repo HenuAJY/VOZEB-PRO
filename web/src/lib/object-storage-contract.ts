@@ -6,6 +6,7 @@ export type ObjectStorageSettings = {
     region: string;
     bucket: string;
     prefix: string;
+    publicBaseUrl: string;
     forcePathStyle: boolean;
     reuseUpstreamMedia: boolean;
     reuseSourceHosts: string[];
@@ -20,6 +21,7 @@ export type ObjectStorageSettingsUpdate = {
     region: string;
     bucket: string;
     prefix: string;
+    publicBaseUrl?: string;
     forcePathStyle: boolean;
     reuseUpstreamMedia?: boolean;
     reuseSourceHosts?: string[];

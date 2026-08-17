@@ -231,7 +231,7 @@ function outputMetadata(runId: string, task: AgentRunTask, status: "loading" | "
 }
 
 function completedMediaMetadata(task: AgentRunTask, record: Record<string, unknown>) {
-    const content = [record.serverUrl, record.dataUrl, record.remoteUrl, record.url].find((item) => typeof item === "string" && item.trim());
+    const content = [record.remoteUrl, record.url, record.serverUrl, record.dataUrl].find((item) => typeof item === "string" && item.trim() && !item.startsWith("data:") && !item.startsWith("blob:"));
     return {
         content: typeof content === "string" ? content : "",
         storageKey: text(record.storageKey),

@@ -86,6 +86,15 @@ describe("generation log task service", () => {
         expect(replay.asset).toEqual(first.asset);
     });
 
+    it("reuses a completed standalone task result instead of persisting another object", async () => {
+        const first = await standaloneResult("task-standalone", assetUrl("first"));
+        const replay = await standaloneResult("task-standalone", assetUrl("second"));
+
+        expect(first.assets).toEqual([expect.objectContaining({ url: assetUrl("first") })]);
+        expect(replay.assets).toEqual(first.assets);
+        expect((await getLog("image-task:task-standalone"))?.assets).toEqual(first.assets);
+    });
+
     it("stores every output returned by one image task in the original record", async () => {
         await createDraft("log-multiple", ["slot-a"]);
 
@@ -198,6 +207,26 @@ function recordResult(logId: string, slotId: string, taskId: string, status: "su
         asset: url ? { type: "image", url } : undefined,
         error: status === "failed" ? "上游明确失败" : undefined,
         canRetry,
+        taskKind: "generation",
+        createdAt: Date.now(),
+    });
+}
+
+function standaloneResult(taskId: string, url: string) {
+    return service.recordGenerationTaskLogResult({
+        taskId,
+        userId: "user-one",
+        username: "user",
+        displayName: "User",
+        kind: "image",
+        source: "agent",
+        status: "success",
+        title: "测试记录",
+        prompt: "执行提示词",
+        model: "image-model",
+        summary: "图片生成完成",
+        durationMs: 100,
+        asset: { type: "image", url },
         taskKind: "generation",
         createdAt: Date.now(),
     });

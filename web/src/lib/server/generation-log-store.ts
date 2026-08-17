@@ -107,21 +107,21 @@ export async function recordGenerationLog(input: GenerationLogInput) {
     const id = normalizeText(input.id, randomUUID(), 120);
     if (isPostgresDatabaseEnabled()) {
         await ensurePostgresSchema();
-        const repository = createPostgresRepositories().generationLogs;
-        const existing = await repository.getById(id);
-        if (existing && existing.userId !== input.userId) throw new Error("generation log id belongs to another user");
-        const assets = await normalizeAssets(input.assets || [], {
-            ownerUserId: input.userId,
-            source: input.source || (existing && isGenerationSource(existing.source) ? existing.source : "unknown"),
-            conversationId: input.conversationId || existing?.conversationId,
-            taskId: input.taskId || existing?.taskId,
-            originalName: input.title || existing?.title,
-        });
         return withPostgresTransaction(async (client) => {
+            await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`generation-log:${id}`]);
             const transactionRepository = createPostgresRepositories(client).generationLogs;
             const current = await transactionRepository.getById(id, true);
             if (current && current.userId !== input.userId) throw new Error("generation log id belongs to another user");
-            const next = buildGenerationLog(input, id, current ? toStoredGenerationLog(current) : undefined, assets);
+            const existing = current ? toStoredGenerationLog(current) : undefined;
+            if (isCompletedTaskReplay(existing, input)) return existing!;
+            const assets = await normalizeAssets(input.assets || [], {
+                ownerUserId: input.userId,
+                source: input.source || existing?.source || "unknown",
+                conversationId: input.conversationId || existing?.conversationId,
+                taskId: input.taskId || existing?.taskId,
+                originalName: input.title || existing?.title,
+            });
+            const next = buildGenerationLog(input, id, existing, assets);
             return toStoredGenerationLog(await transactionRepository.upsert(next));
         });
     }
@@ -131,6 +131,7 @@ export async function recordGenerationLog(input: GenerationLogInput) {
         if (existing && existing.userId !== input.userId) {
             throw new Error("generation log id belongs to another user");
         }
+        if (isCompletedTaskReplay(existing, input)) return existing!;
         const assets = await normalizeAssets(input.assets || [], {
             ownerUserId: input.userId,
             source: input.source || existing?.source || "unknown",
@@ -144,6 +145,10 @@ export async function recordGenerationLog(input: GenerationLogInput) {
         db.logs = [next, ...db.logs.filter((log) => log.id !== id)];
         return next;
     });
+}
+
+function isCompletedTaskReplay(existing: StoredGenerationLog | undefined, input: GenerationLogInput) {
+    return Boolean(existing && existing.status === "success" && input.status === "success" && input.taskId && existing.taskId === input.taskId);
 }
 
 export async function deleteGenerationLogs(ids: string[]) {

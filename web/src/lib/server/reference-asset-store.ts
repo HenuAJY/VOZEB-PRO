@@ -3,7 +3,7 @@ import { basename, dirname, resolve, sep } from "node:path";
 
 import { createDatedMediaPath, REFERENCE_MEDIA_ROOT } from "@/lib/server/local-media-storage";
 import { getLocalMediaRegistration, registerLocalMediaAsset } from "@/lib/server/local-media-registry";
-import { createExternalMediaProviderReadUrl, persistExternalMediaIfEnabled } from "@/lib/server/object-storage-service";
+import { createExternalMediaPublicUrl, createExternalMediaProviderReadUrl, persistExternalMediaIfEnabled } from "@/lib/server/object-storage-service";
 
 const REFERENCE_ASSET_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_REFERENCE_BYTES: Record<string, number> = { image: 20 * 1024 * 1024, video: 200 * 1024 * 1024, audio: 30 * 1024 * 1024 };
@@ -47,7 +47,7 @@ async function writeMediaDataUrl(dataUrl: string, expectedType: "image" | "video
     const token = createDatedMediaPath(persistent ? "permanent" : "temporary", expectedType, extensionFromMime(parsed.mimeType));
     const registration = referenceRegistration(token, persistent, expectedType, parsed.mimeType, parsed.bytes.length, context);
     const external = await persistExternalMediaIfEnabled({ registration, bytes: parsed.bytes });
-    if (external) return { token, bytes: parsed.bytes.length, mimeType: parsed.mimeType, url: (await createExternalMediaProviderReadUrl(external)) || undefined, storage: "object" };
+    if (external) return { token, bytes: parsed.bytes.length, mimeType: parsed.mimeType, url: (await createExternalMediaPublicUrl(external)) || (await createExternalMediaProviderReadUrl(external)) || undefined, storage: "object" };
     const filePath = resolve(REFERENCE_MEDIA_ROOT, token);
     await mkdir(dirname(filePath), { recursive: true });
     await writeFile(filePath, parsed.bytes);

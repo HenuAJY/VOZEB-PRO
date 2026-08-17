@@ -143,9 +143,9 @@ export async function createServerVideoGenerationTask(
     const selectedModel = (config.model || config.videoModel).trim();
     const requestConfig = resolveModelRequestConfig(config, selectedModel);
     const serverReferences = await Promise.all([
-        ...references.map(async (item) => ({ type: "image", role: item.videoRole || "reference", url: isPublicMediaUrl(item.url || item.dataUrl) ? item.url || item.dataUrl : await publishReferenceMedia("image", await imageToDataUrl(item)) })),
-        ...videoReferences.map(async (item) => ({ type: "video", role: "reference", url: isPublicMediaUrl(item.url) ? item.url : await publishReferenceMedia("video", await referenceBlobDataUrl(item.storageKey, item.url)) })),
-        ...audioReferences.map(async (item) => ({ type: "audio", role: "reference", url: isPublicMediaUrl(item.url) ? item.url : await publishReferenceMedia("audio", await referenceBlobDataUrl(item.storageKey, item.url)) })),
+        ...references.map(async (item) => ({ type: "image", role: item.videoRole || "reference", url: isPublicMediaUrl(item.url || item.dataUrl) ? item.url || item.dataUrl : await publishReferenceMedia("image", await imageToDataUrl(item), true) })),
+        ...videoReferences.map(async (item) => ({ type: "video", role: "reference", url: isPublicMediaUrl(item.url) ? item.url : await publishReferenceMedia("video", await referenceBlobDataUrl(item.storageKey, item.url), true) })),
+        ...audioReferences.map(async (item) => ({ type: "audio", role: "reference", url: isPublicMediaUrl(item.url) ? item.url : await publishReferenceMedia("audio", await referenceBlobDataUrl(item.storageKey, item.url), true) })),
     ]);
     const response = await fetch("/api/video-generation-tasks", {
         method: "POST",
@@ -286,6 +286,19 @@ export async function pollUpstreamVideoGenerationTask(config: AiConfig, task: Vi
 }
 
 export async function storeGeneratedVideo(result: VideoGenerationResult): Promise<UploadedFile> {
+    if (result.storageKey && (result.remoteUrl || result.serverUrl || result.url)) {
+        return {
+            url: result.remoteUrl || result.url || result.serverUrl || "",
+            remoteUrl: result.remoteUrl,
+            serverUrl: result.serverUrl,
+            storageKey: result.storageKey,
+            bytes: result.bytes || 0,
+            mimeType: result.mimeType || "video/mp4",
+            width: result.width,
+            height: result.height,
+            durationMs: result.durationMs,
+        };
+    }
     if (result.blob) return { ...(await uploadGeneratedMediaFile(result.blob, "video")), remoteUrl: result.remoteUrl };
     if (result.url) {
         const existing = await readStoredMediaFile(result.url, "video", result.mimeType || "video/mp4");

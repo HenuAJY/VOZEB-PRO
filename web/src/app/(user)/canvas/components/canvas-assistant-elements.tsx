@@ -250,7 +250,7 @@ export function assistantMessageToChatMessage(message: CanvasAssistantMessage): 
 }
 
 export function nodeToReference(node: CanvasNodeData): CanvasAssistantReference | null {
-    const mediaUrl = [node.metadata?.content, node.metadata?.serverUrl, node.metadata?.remoteUrl].find((value): value is string => typeof value === "string" && Boolean(value.trim()));
+    const mediaUrl = [node.metadata?.remoteUrl, node.metadata?.content, node.metadata?.serverUrl].find((value): value is string => typeof value === "string" && Boolean(value.trim()));
     if ((isCanvasImageNodeType(node.type) || node.type === CanvasNodeType.Video) && mediaUrl) {
         return { id: node.id, type: node.type, title: node.title, dataUrl: mediaUrl, storageKey: node.metadata?.storageKey };
     }
@@ -303,8 +303,8 @@ export function canvasRunSelectedNodeIds(snapshot: CanvasAgentSnapshot, submitte
 
 export function compactMetadata(type: CanvasNodeType, metadata: CanvasNodeData["metadata"]) {
     const content = compactNodeContent(type, metadata);
-    const fallbackUrl = [metadata?.serverUrl, metadata?.content, metadata?.remoteUrl].find((value) => typeof value === "string" && value && !value.startsWith("data:") && !value.startsWith("blob:"));
-    const mediaUrl = serverMediaUrl(metadata?.storageKey, fallbackUrl || "");
+    const fallbackUrl = [metadata?.remoteUrl, metadata?.content, metadata?.serverUrl].find((value) => typeof value === "string" && value && !value.startsWith("data:") && !value.startsWith("blob:"));
+    const mediaUrl = /^https?:\/\//i.test(fallbackUrl || "") ? fallbackUrl : serverMediaUrl(metadata?.storageKey, fallbackUrl || "");
     return {
         content: content || undefined,
         size: metadata?.size,
@@ -324,8 +324,8 @@ function compactNodeContent(type: CanvasNodeType, metadata: CanvasNodeData["meta
     return values.find((value): value is string => typeof value === "string" && value.trim().length > 0)?.trim();
 }
 
-function isStableCanvasMediaUrl(value: string) {
-    return value.startsWith("/api/reference-assets/") || value.startsWith("/api/generation-log-assets/");
+function isStableCanvasMediaUrl(value?: string) {
+    return Boolean(value && (/^https?:\/\//i.test(value) || value.startsWith("/api/reference-assets/") || value.startsWith("/api/generation-log-assets/")));
 }
 
 export function createSession(): CanvasAssistantSession {

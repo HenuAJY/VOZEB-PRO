@@ -2,7 +2,7 @@ import { runCustomImageTask, pollCustomImageTask } from "@/app/api/image-tasks/i
 import { runGeminiImageTask } from "@/app/api/image-tasks/image-task-gemini";
 import { runOpenAiImageTask } from "@/app/api/image-tasks/image-task-openai";
 import { directRemoteImageResult, imageUnits, ImageQueryContractError, ImageUpstreamTerminalError, inlineRemoteImageResult, pollOpenAiImageTask, resolveProxiedMediaSource } from "@/app/api/image-tasks/image-task-support";
-import type { ImageTaskMediaResult, ImageTaskResult, ImageTaskRunResult } from "@/app/api/image-tasks/image-task-types";
+import { MAX_INLINE_IMAGE_BYTES, type ImageTaskMediaResult, type ImageTaskResult, type ImageTaskRunResult } from "@/app/api/image-tasks/image-task-types";
 import { stableMediaUrl, writeImageGenerationLog } from "@/app/api/image-tasks/image-task-runner";
 import { getAuthSettings, refundUserPoints } from "@/lib/auth/store";
 import { dedupeImageResults } from "@/lib/image-result-dedupe";
@@ -15,6 +15,8 @@ import { scheduleGenerationTask } from "@/lib/server/generation-task-scheduler";
 import { GenerationSubmissionSafeFailure, generationSubmissionUncertainError } from "@/lib/server/generation-submission-error";
 import { getImageTask, transitionImageTask, updateImageTask, type ImageTask } from "@/lib/server/image-task-store";
 import { maintenanceWorkerContext } from "@/lib/server/maintenance-auth";
+import { localMediaStorageKeyFromValue } from "@/lib/server/local-media-references";
+import { inspectReusableExternalMedia } from "@/lib/server/object-storage-service";
 
 export type ImageUpstreamStep =
     | { state: "pending"; upstream: NonNullable<ImageTask["upstream"]>; status: string }
@@ -237,7 +239,16 @@ async function completeImageResult(task: ImageTask, result: ImageTaskRunResult, 
     const logged = await writeImageGenerationLog(current, "success", safeResults, Date.now() - current.createdAt);
     const loggedAssets = logged?.assets?.length ? logged.assets : logged?.asset ? [logged.asset] : [];
     const finalResults = loggedAssets.length
-        ? loggedAssets.map((asset) => ({ dataUrl: asset.serverUrl || asset.url, remoteUrl: asset.remoteUrl, serverUrl: asset.serverUrl, width: asset.width, height: asset.height, bytes: asset.bytes, mimeType: asset.mimeType }))
+        ? loggedAssets.map((asset) => ({
+              dataUrl: asset.remoteUrl || asset.url,
+              remoteUrl: asset.remoteUrl,
+              serverUrl: asset.serverUrl,
+              storageKey: localMediaStorageKeyFromValue(asset.serverUrl || asset.url),
+              width: asset.width,
+              height: asset.height,
+              bytes: asset.bytes,
+              mimeType: asset.mimeType,
+          }))
         : safeResults;
     const finalResult = finalResults[0];
     const completed = await transitionImageTask(current, ["pending", "running"], {
@@ -258,8 +269,22 @@ async function completeImageResult(task: ImageTask, result: ImageTaskRunResult, 
     });
     const finalized = (await updateImageTask(task.id, { result: { ...finalResult, results: finalResults }, config: { ...completed.config, apiKey: "system" }, candidateConfigs: [], attempts, attemptNo: attempts.at(-1)?.attemptNo })) || completed;
     const assets = (finalized.result?.results?.length ? finalized.result.results : finalized.result ? [finalized.result] : []).flatMap((item) => {
-        const url = item.serverUrl || item.remoteUrl || stableMediaUrl(item.dataUrl);
-        return url ? [{ type: "image" as const, url, mimeType: item.mimeType, width: item.width, height: item.height, bytes: item.bytes }] : [];
+        const url = item.remoteUrl || item.serverUrl || stableMediaUrl(item.dataUrl);
+        return url
+            ? [
+                  {
+                      type: "image" as const,
+                      url,
+                      ...(item.storageKey ? { storageKey: item.storageKey } : {}),
+                      ...(item.remoteUrl ? { remoteUrl: item.remoteUrl } : {}),
+                      ...(item.serverUrl && item.serverUrl !== url ? { serverUrl: item.serverUrl } : {}),
+                      ...(item.mimeType ? { mimeType: item.mimeType } : {}),
+                      ...(item.width ? { width: item.width } : {}),
+                      ...(item.height ? { height: item.height } : {}),
+                      ...(item.bytes ? { bytes: item.bytes } : {}),
+                  },
+              ]
+            : [];
     });
     if (assets.length)
         await registerGenerationTaskAssetsForUser(finalized.userId, {
@@ -284,6 +309,9 @@ async function normalizeSafeImageResult(task: ImageTask, result: ImageTaskMediaR
     const remoteUrl = typeof result.remoteUrl === "string" ? result.remoteUrl : undefined;
     const proxiedMedia = resolveProxiedMediaSource(result.dataUrl || "", origin);
     const proxiedRemoteUrl = proxiedMedia.remoteUrl;
+    const reusable = remoteUrl ? await inspectReusableExternalMedia(remoteUrl, "image", MAX_INLINE_IMAGE_BYTES) : null;
+    const directReusable = reusable ? directRemoteImageResult(remoteUrl) : null;
+    if (reusable && directReusable) return { ...directReusable, storageKey: reusable.key };
     const channelId = task.config.channelId || systemGenerationChannelId(task.config.baseUrl);
     const mediaHeaders = proxiedRemoteUrl && channelId ? generationMediaProxyHeaders({ userId: task.userId, taskType: "image", taskId: task.id, channelId, upstreamModel: task.config.model, url: proxiedRemoteUrl }) : undefined;
     const inlineResult = proxiedMedia.proxyUrl ? await inlineRemoteImageResult(result.dataUrl, origin, authContext, remoteUrl, mediaHeaders) : null;

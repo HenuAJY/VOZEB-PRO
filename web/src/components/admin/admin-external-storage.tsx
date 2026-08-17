@@ -66,6 +66,7 @@ export function AdminExternalStorage() {
                     region: value.region,
                     bucket: value.bucket,
                     prefix: value.prefix,
+                    publicBaseUrl: value.publicBaseUrl,
                     forcePathStyle: value.forcePathStyle,
                     reuseUpstreamMedia: value.reuseUpstreamMedia,
                     reuseSourceHosts: value.reuseSourceHosts,
@@ -278,6 +279,9 @@ export function AdminExternalStorage() {
                                 </Form.Item>
                                 <Form.Item label="Path-style 模式" name="forcePathStyle" valuePropName="checked" className="!mb-5 xl:col-span-3">
                                     <Switch size="small" aria-label="切换 Path-style 模式" />
+                                </Form.Item>
+                                <Form.Item label="公网访问地址" name="publicBaseUrl" className="!mb-5 xl:col-span-6" extra="可选。Bucket 或 CDN 公开读取地址；配置后，新生成的永久媒体将直接使用该地址加载。">
+                                    <Input placeholder="https://media.example.com" />
                                 </Form.Item>
                                 <Form.Item label="复用同 Bucket 上游媒体" name="reuseUpstreamMedia" valuePropName="checked" className="!mb-5 xl:col-span-2" extra="通过 HeadObject 校验后直接登记原对象，避免重复下载和上传。">
                                     <Switch size="small" aria-label="切换同 Bucket 上游媒体复用" />

@@ -9,6 +9,7 @@ export type ObjectStorageRuntimeConfig = {
     region: string;
     bucket: string;
     prefix: string;
+    publicBaseUrl: string;
     accessKeyId: string;
     secretAccessKey: string;
     forcePathStyle: boolean;
@@ -44,6 +45,7 @@ export async function getObjectStorageAdminSettings(): Promise<ObjectStorageSett
         region: stored.region,
         bucket: stored.bucket,
         prefix: stored.prefix,
+        publicBaseUrl: stored.publicBaseUrl,
         forcePathStyle: stored.forcePathStyle,
         reuseUpstreamMedia: stored.reuseUpstreamMedia,
         reuseSourceHosts: stored.reuseSourceHosts,
@@ -59,6 +61,7 @@ export async function saveObjectStorageAdminSettings(input: ObjectStorageSetting
     const region = text(input.region, 160) || "us-east-1";
     const bucket = normalizeBucket(input.bucket);
     const prefix = normalizeObjectStoragePrefix(input.prefix);
+    const publicBaseUrl = normalizePublicBaseUrl(input.publicBaseUrl === undefined ? current.publicBaseUrl : input.publicBaseUrl);
     const accessKeyIdCiphertext = resolveSecret(input.accessKeyId, input.clearAccessKeyId, current.accessKeyIdCiphertext);
     const secretAccessKeyCiphertext = resolveSecret(input.secretAccessKey, input.clearSecretAccessKey, current.secretAccessKeyCiphertext);
 
@@ -71,6 +74,7 @@ export async function saveObjectStorageAdminSettings(input: ObjectStorageSetting
         region,
         bucket,
         prefix,
+        publicBaseUrl,
         accessKeyIdCiphertext,
         secretAccessKeyCiphertext,
         forcePathStyle: input.forcePathStyle === true,
@@ -105,6 +109,7 @@ function toRuntimeConfig(stored: StoredObjectStorageSettings): ObjectStorageRunt
         region: stored.region,
         bucket: stored.bucket,
         prefix: stored.prefix,
+        publicBaseUrl: stored.publicBaseUrl,
         accessKeyId: stored.accessKeyIdCiphertext ? decryptSecretValue(stored.accessKeyIdCiphertext) : "",
         secretAccessKey: stored.secretAccessKeyCiphertext ? decryptSecretValue(stored.secretAccessKeyCiphertext) : "",
         forcePathStyle: stored.forcePathStyle,
@@ -146,6 +151,18 @@ function normalizeEndpoint(value: unknown) {
         return url.toString().replace(/\/$/, "");
     } catch {
         throw new Error("Endpoint 必须是有效的 HTTP 或 HTTPS 地址");
+    }
+}
+
+function normalizePublicBaseUrl(value: unknown) {
+    const baseUrl = text(value, 2000).replace(/\/+$/, "");
+    if (!baseUrl) return "";
+    try {
+        const url = new URL(baseUrl);
+        if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password || url.search || url.hash) throw new Error();
+        return url.toString().replace(/\/$/, "");
+    } catch {
+        throw new Error("公网访问地址必须是有效的 HTTP 或 HTTPS 基础地址");
     }
 }
 

@@ -20,7 +20,7 @@ export function isSafeGenerationSubmissionStatus(status: number) {
 }
 
 export function generationSubmissionResponseError(status: number, message: string) {
-    return isSafeGenerationSubmissionStatus(status) ? new GenerationSubmissionSafeFailure(message, status) : new GenerationSubmissionUncertainError(message);
+    return isSafeGenerationSubmissionStatus(status) || isExplicitSubmissionFailure(message) ? new GenerationSubmissionSafeFailure(message, status) : new GenerationSubmissionUncertainError(message);
 }
 
 export function generationSubmissionUncertainError(error: unknown, fallback: string) {
@@ -29,3 +29,7 @@ export function generationSubmissionUncertainError(error: unknown, fallback: str
 }
 
 const SAFE_SUBMISSION_FAILURE_STATUSES = new Set([400, 401, 403, 404, 405, 413, 415, 422, 429]);
+
+function isExplicitSubmissionFailure(message: string) {
+    return /status_code\s*[=:]\s*429|限流|速率限制|额度(?:不足|耗尽)?|配额(?:不足|耗尽)?|rate.?limit|quota/i.test(message);
+}

@@ -27,7 +27,7 @@ export function writeVideoGenerationLog(task: VideoTask, status: "success" | "fa
                       type: "video",
                       url,
                       remoteUrl: task.result?.remoteUrl,
-                      serverUrl: task.result?.url?.startsWith("/api/") ? task.result.url : undefined,
+                      serverUrl: task.result?.serverUrl || (task.result?.url?.startsWith("/api/") ? task.result.url : undefined),
                       mimeType: task.result?.mimeType,
                   }
                 : undefined,

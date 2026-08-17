@@ -14,7 +14,7 @@ import { generationModelId, toSystemGenerationChannel } from "@/lib/server/gener
 import { finishGenerationAttempt, startGenerationAttempt } from "@/lib/server/generation-attempt";
 import { resolveLogicalModelCandidates } from "@/lib/server/logical-model-router";
 import { resolveChannelModelConfig } from "@/lib/channel-protocol-registry";
-import { assertReferenceCapabilities } from "@/lib/server/provider-task-config";
+import { assertReferenceCapabilities, isProviderBusinessError, readProviderError } from "@/lib/server/provider-task-config";
 import { countActiveImageTasksForUser, createImageTask, getImageTask, touchImageTask, transitionImageTask, type ImageTask, type ImageTaskConfig, type ImageTaskReference, updateImageTask } from "@/lib/server/image-task-store";
 import { isGenerationSource, recordGenerationLog } from "@/lib/server/generation-log-store";
 import { writeReferenceImageDataUrl } from "@/lib/server/reference-asset-store";
@@ -403,13 +403,17 @@ function collectImageResults(value: unknown, baseUrl: string, config: ImageTaskC
     }
     if (typeof value !== "object") return;
     const record = value as Record<string, unknown>;
-    for (const key of IMAGE_BASE64_KEYS) {
-        const dataUrl = resolveImageBase64Like(stringField(record, key));
-        if (dataUrl) images.push({ dataUrl });
-    }
+    const recordUrls: ImageTaskMediaResult[] = [];
     for (const key of IMAGE_URL_KEYS) {
         const image = resolveImageUrlLike(stringField(record, key), baseUrl, config, true);
-        if (image) images.push(image);
+        if (image) recordUrls.push(image);
+    }
+    if (recordUrls.length) images.push(...recordUrls);
+    else {
+        for (const key of IMAGE_BASE64_KEYS) {
+            const dataUrl = resolveImageBase64Like(stringField(record, key));
+            if (dataUrl) images.push({ dataUrl });
+        }
     }
     for (const key of IMAGE_CONTAINER_KEYS) collectImageResults(record[key], baseUrl, config, depth + 1, images);
 }
@@ -443,8 +447,7 @@ export function isLikelyImageUrl(value: string) {
 }
 
 export function readImagePayloadError(payload: ImageApiResponse) {
-    if (typeof payload.code === "number" && payload.code !== 0) return payload.msg || "图片生成失败";
-    if (payload.error?.message) return payload.error.message;
+    if (isProviderBusinessError(payload)) return readProviderError(payload) || "图片生成失败";
     const status = (payload.status || "").toLowerCase();
     if (["failed", "failure", "error", "cancelled", "canceled", "expired"].includes(status)) return payload.msg || "图片生成失败";
     return "";
@@ -744,8 +747,7 @@ export async function readFetchError(response: Response, fallback: string) {
         return `${fallback}，上游返回了网页错误（HTTP ${response.status}${details ? `，${details}` : ""}），请检查接口路径、鉴权、参考图提交方式或网关状态`;
     }
     try {
-        const payload = JSON.parse(text) as { error?: { message?: string }; message?: string; msg?: string };
-        return payload.msg || payload.message || payload.error?.message || statusText;
+        return readProviderError(JSON.parse(text)) || statusText;
     } catch {
         return text.slice(0, 300) || statusText;
     }
