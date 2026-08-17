@@ -71,13 +71,12 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
     };
 
     const syncMention = (nextValue: string, cursor: number) => {
-        const prefix = nextValue.slice(0, cursor);
-        const match = /(^|\s)@([^\s@]*)$/.exec(prefix);
-        if (!match || !references.some((item) => item.active)) {
+        const nextMention = canvasResourceMentionAt(nextValue, cursor);
+        if (!nextMention || !references.some((item) => item.active)) {
             closeMention();
             return;
         }
-        setMention({ start: cursor - match[2].length - 1, query: match[2] });
+        setMention(nextMention);
         setActiveIndex(0);
     };
 
@@ -180,6 +179,11 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         </div>
     );
 });
+
+export function canvasResourceMentionAt(value: string, cursor: number): MentionState | null {
+    const match = /@([^\s@]*)$/u.exec(value.slice(0, cursor));
+    return match ? { start: cursor - match[1].length - 1, query: match[1] } : null;
+}
 
 function MentionHighlightText({ value, labels, placeholder }: { value: string; labels: string[]; placeholder: boolean }) {
     if (placeholder) return <span className="opacity-45">{value}</span>;
