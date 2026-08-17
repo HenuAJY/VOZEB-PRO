@@ -50,9 +50,17 @@ describe("CreativeAssetMentionPicker", () => {
         expect(markup).toContain('preload="metadata"');
         expect(markup).toContain('aria-hidden="true"');
     });
+
+    it("shows audio assets in their own mention category", () => {
+        const markup = renderToStaticMarkup(<CreativeAssetMentionPicker assets={[asset("audio-one", "audio", 1)]} selectedAssetIds={[]} onSelect={() => undefined} />);
+
+        expect(markup).toContain('data-testid="creative-asset-mention-audio-grid"');
+        expect(markup).toContain("音频");
+        expect(markup).not.toContain("没有匹配");
+    });
 });
 
-function asset(id: string, type: "image" | "video", ordinal: number): CreativeAsset {
+function asset(id: string, type: "image" | "video" | "audio", ordinal: number): CreativeAsset {
     return {
         id,
         userId: "user",
@@ -60,8 +68,8 @@ function asset(id: string, type: "image" | "video", ordinal: number): CreativeAs
         ordinal,
         type,
         status: "ready",
-        title: `${type === "image" ? "图片" : "视频"}素材 ${ordinal}`,
-        serverUrl: `/media/${id}.${type === "video" ? "mp4" : "webp"}`,
+        title: `${type === "image" ? "图片" : type === "video" ? "视频" : "音频"}素材 ${ordinal}`,
+        serverUrl: `/media/${id}.${type === "video" ? "mp4" : type === "audio" ? "mp3" : "webp"}`,
         metadata: type === "video" ? { coverUrl: `/media/${id}-cover.webp` } : {},
         createdAt: ordinal,
         updatedAt: ordinal,

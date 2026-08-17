@@ -52,6 +52,7 @@ describe("create Agent home layout", () => {
         expect(composer).toContain('data-compact="false"');
         expect(composer).toContain("allMediaAttachments.map");
         expect(composer).toContain("<ComposerMediaThumbnail key={asset.id} asset={asset} compact");
+        expect(composer).toContain('creativeAssetMentionCandidates(referenceAliasAssets, mentionQuery || "")');
         expect(composer).toContain("autoSize={compactMode ? { minRows: 1, maxRows: 5 }");
         expect(composer).toContain("<CreativeGenerationControls");
         expect(composer).toContain("使用 Skill");

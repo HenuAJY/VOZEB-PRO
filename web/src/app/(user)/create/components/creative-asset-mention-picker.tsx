@@ -7,20 +7,22 @@ import type { CreativeAsset } from "@/lib/creative-runtime-contract";
 import { imagePreviewUrl } from "@/lib/media-image-url";
 
 export function CreativeAssetMentionPicker({ assets, selectedAssetIds, onSelect }: { assets: CreativeAsset[]; selectedAssetIds: string[]; onSelect: (asset: CreativeAsset) => void }) {
-    const [activeType, setActiveType] = useState<"image" | "video">("image");
+    const [activeType, setActiveType] = useState<"image" | "video" | "audio">("image");
     const gridRef = useRef<HTMLDivElement>(null);
     const [scrollEdges, setScrollEdges] = useState({ previous: false, next: false });
-    const { imageAssets, videoAssets } = useMemo(() => {
-        const next = { imageAssets: [] as CreativeAsset[], videoAssets: [] as CreativeAsset[] };
+    const { imageAssets, videoAssets, audioAssets } = useMemo(() => {
+        const next = { imageAssets: [] as CreativeAsset[], videoAssets: [] as CreativeAsset[], audioAssets: [] as CreativeAsset[] };
         for (const asset of assets) {
             if (asset.type === "image") next.imageAssets.push(asset);
             if (asset.type === "video") next.videoAssets.push(asset);
+            if (asset.type === "audio") next.audioAssets.push(asset);
         }
         return next;
     }, [assets]);
-    const visibleType = activeType === "image" && imageAssets.length ? "image" : activeType === "video" && videoAssets.length ? "video" : imageAssets.length ? "image" : videoAssets.length ? "video" : undefined;
-    const visibleAssets = visibleType === "video" ? videoAssets : imageAssets;
-    const showTypeSwitcher = imageAssets.length > 0 && videoAssets.length > 0;
+    const visibleType = activeType === "image" && imageAssets.length ? "image" : activeType === "video" && videoAssets.length ? "video" : activeType === "audio" && audioAssets.length ? "audio" : imageAssets.length ? "image" : videoAssets.length ? "video" : audioAssets.length ? "audio" : undefined;
+    const visibleAssets = visibleType === "video" ? videoAssets : visibleType === "audio" ? audioAssets : imageAssets;
+    const availableTypeCount = [imageAssets, videoAssets, audioAssets].filter((items) => items.length > 0).length;
+    const showTypeSwitcher = availableTypeCount > 1;
     const selected = useMemo(() => new Set(selectedAssetIds), [selectedAssetIds]);
 
     useEffect(() => {
@@ -43,13 +45,14 @@ export function CreativeAssetMentionPicker({ assets, selectedAssetIds, onSelect 
         };
     }, [visibleAssets.length, visibleType]);
 
-    if (!visibleType) return <p className="w-64 px-3 py-5 text-center text-xs text-[#8b949f] dark:text-[#7f8996]">没有匹配的图片或视频</p>;
+    if (!visibleType) return <p className="w-64 px-3 py-5 text-center text-xs text-[#8b949f] dark:text-[#7f8996]">没有匹配的图片、视频或音频</p>;
     return (
         <div className="flex w-[min(17rem,calc(100vw-2rem))] min-w-0 flex-col overflow-hidden p-1.5" data-testid="creative-asset-mention-picker">
             {showTypeSwitcher ? (
-                <div className="mb-2 grid grid-cols-2 gap-1 rounded-lg bg-black/[0.035] p-1 dark:bg-white/[0.06]" role="tablist" aria-label="引用素材类型">
-                    <TypeTab type="image" count={imageAssets.length} active={visibleType === "image"} onClick={() => setActiveType("image")} />
-                    <TypeTab type="video" count={videoAssets.length} active={visibleType === "video"} onClick={() => setActiveType("video")} />
+                <div className={`mb-2 grid ${availableTypeCount === 3 ? "grid-cols-3" : "grid-cols-2"} gap-1 rounded-lg bg-black/[0.035] p-1 dark:bg-white/[0.06]`} role="tablist" aria-label="引用素材类型">
+                    {imageAssets.length ? <TypeTab type="image" count={imageAssets.length} active={visibleType === "image"} onClick={() => setActiveType("image")} /> : null}
+                    {videoAssets.length ? <TypeTab type="video" count={videoAssets.length} active={visibleType === "video"} onClick={() => setActiveType("video")} /> : null}
+                    {audioAssets.length ? <TypeTab type="audio" count={audioAssets.length} active={visibleType === "audio"} onClick={() => setActiveType("audio")} /> : null}
                 </div>
             ) : null}
             <div className="relative min-h-0 overflow-hidden">
@@ -92,9 +95,9 @@ export function CreativeAssetMentionPicker({ assets, selectedAssetIds, onSelect 
     );
 }
 
-function TypeTab({ type, count, active, onClick }: { type: "image" | "video"; count: number; active: boolean; onClick: () => void }) {
-    const label = type === "image" ? "图片" : "视频";
-    const Icon = type === "image" ? ImageIcon : FileVideo;
+function TypeTab({ type, count, active, onClick }: { type: "image" | "video" | "audio"; count: number; active: boolean; onClick: () => void }) {
+    const label = type === "image" ? "图片" : type === "video" ? "视频" : "音频";
+    const Icon = type === "image" ? ImageIcon : type === "video" ? FileVideo : FileAudio;
     return (
         <button
             type="button"
