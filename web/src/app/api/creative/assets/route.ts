@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth/session";
 import { CREATIVE_UPLOAD_MAX_BYTES } from "@/lib/creative-upload";
-import { CreativeRuntimeServiceError, uploadAssetForUser } from "@/lib/server/creative-runtime-service";
+import { CreativeRuntimeServiceError, registerUploadedAssetForUser, uploadAssetForUser } from "@/lib/server/creative-runtime-service";
 import { readRequestBodyBytes, RequestBodyTooLargeError } from "@/lib/server/request-body-limit";
 
 export const runtime = "nodejs";
@@ -15,6 +15,15 @@ export async function POST(request: Request) {
     if (!user) return NextResponse.json({ code: 401, data: null, msg: "请先登录" }, { status: 401 });
     try {
         const contentType = request.headers.get("content-type") || "";
+        if (contentType.toLowerCase().includes("application/json")) {
+            const bytes = await readRequestBodyBytes(request, 64 * 1024);
+            const body = JSON.parse(Buffer.from(bytes).toString("utf8")) as Record<string, unknown>;
+            const conversationId = String(body.conversationId || "").trim();
+            const type = body.type === "image" || body.type === "video" || body.type === "audio" ? body.type : "";
+            if (!type) throw new CreativeRuntimeServiceError("素材类型不正确", 400);
+            const asset = await registerUploadedAssetForUser(user.id, conversationId, { type, storageKey: String(body.storageKey || ""), serverUrl: typeof body.serverUrl === "string" ? body.serverUrl : undefined, remoteUrl: typeof body.remoteUrl === "string" ? body.remoteUrl : undefined, storageKind: body.storageKind === "object" || body.storageKind === "local" ? body.storageKind : undefined, mimeType: String(body.mimeType || ""), bytes: Number(body.bytes), originalName: typeof body.originalName === "string" ? body.originalName : undefined });
+            return NextResponse.json({ code: 0, data: { asset }, msg: "素材已登记" });
+        }
         if (!contentType.toLowerCase().includes("multipart/form-data")) throw new CreativeRuntimeServiceError("上传内容格式不正确", 400);
         let form: FormData;
         try {

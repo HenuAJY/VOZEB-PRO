@@ -4,7 +4,7 @@ import { browserReadableMediaUrl } from "@/lib/browser-media-url";
 import { CREATIVE_UPLOAD_MAX_BYTES, isCreativeUploadMimeType } from "@/lib/creative-upload";
 
 export type ServerMediaType = "image" | "video" | "audio";
-export type StoredServerMedia = { url: string; storageKey: string; bytes: number; mimeType: string };
+export type StoredServerMedia = { url: string; serverUrl?: string; storageKey: string; bytes: number; mimeType: string; remoteUrl?: string; upstreamUrl?: string; storageKind?: "object" | "local" };
 export type ServerMediaReference = { url: string; storageKey: string; scope: "generation" | "reference" };
 
 const SERVER_MEDIA_ROUTES = [
@@ -12,7 +12,7 @@ const SERVER_MEDIA_ROUTES = [
     { prefix: "/api/reference-assets/", scope: "reference" as const },
 ];
 
-export async function uploadServerMedia(input: string | Blob, type: ServerMediaType, maxBytes = CREATIVE_UPLOAD_MAX_BYTES): Promise<StoredServerMedia> {
+export async function uploadServerMedia(input: string | Blob, type: ServerMediaType, maxBytes = CREATIVE_UPLOAD_MAX_BYTES, persistent = true): Promise<StoredServerMedia> {
     const existing = typeof input === "string" ? parseServerMediaUrl(input) : null;
     if (existing?.storageKey.startsWith("permanent/")) return readExistingServerMedia(existing, type);
 
@@ -22,19 +22,37 @@ export async function uploadServerMedia(input: string | Blob, type: ServerMediaT
     if (blob.size > maxBytes) throw new Error(maxBytes === CREATIVE_UPLOAD_MAX_BYTES ? "单个文件不能超过 20MB" : "生成媒体文件过大");
     if (!isCreativeUploadMimeType(blob.type) || !blob.type.startsWith(`${type}/`)) throw new Error(`仅支持${type === "image" ? "图片" : type === "video" ? "视频" : "音频"}格式`);
 
+    const direct = await initializeDirectUpload(blob, type, originalName, persistent);
+    if (direct) {
+        const uploadResponse = await fetch(direct.uploadUrl, { method: "PUT", headers: { "Content-Type": blob.type }, body: blob });
+        if (!uploadResponse.ok) throw new Error("素材直传 OSS 失败");
+        const completed = await fetch("/api/media-uploads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "complete", intent: direct.intent }) });
+        const completedPayload = (await completed.json().catch(() => ({}))) as { data?: { url: string; serverUrl?: string; remoteUrl?: string; upstreamUrl?: string; storageKey: string; bytes: number; mimeType: string }; msg?: string };
+        if (!completed.ok || !completedPayload.data) throw new Error(completedPayload.msg || "OSS 素材登记失败");
+        return { ...completedPayload.data, url: completedPayload.data.remoteUrl || completedPayload.data.url, storageKind: "object" as const };
+    }
     const response = await fetch("/api/reference-assets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type, persistent: true, dataUrl: await blobToDataUrl(blob), originalName: originalName || undefined }),
     });
-    const payload = (await response.json().catch(() => ({}))) as { error?: string; url?: string; token?: string; key?: string; bytes?: number; mimeType?: string };
+    const payload = (await response.json().catch(() => ({}))) as { error?: string; url?: string; upstreamUrl?: string; token?: string; key?: string; bytes?: number; mimeType?: string };
     if (!response.ok || !payload.token) throw new Error(payload.error || "文件保存到服务器失败");
     return {
         url: payload.url || serverMediaUrl(payload.token),
         storageKey: payload.key || payload.token,
         bytes: payload.bytes || blob.size,
         mimeType: payload.mimeType || blob.type,
+        upstreamUrl: payload.upstreamUrl,
     };
+}
+
+async function initializeDirectUpload(blob: Blob, type: ServerMediaType, originalName: string, persistent: boolean) {
+    const response = await fetch("/api/media-uploads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type, mimeType: blob.type, bytes: blob.size, originalName: originalName || undefined, persistent }) });
+    if (!response) return null;
+    const payload = (await response.json().catch(() => ({}))) as { data?: { intent: string; uploadUrl: string }; msg?: string };
+    if (!response.ok) throw new Error(payload.msg || "OSS 上传任务创建失败");
+    return payload.data || null;
 }
 
 export function serverMediaUrl(storageKey?: string, fallback = "") {

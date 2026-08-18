@@ -15,13 +15,16 @@ import {
     listCreativeAssets,
     listCreativeConversationPage,
     listCreativeMessages,
+    prepareCreativeAssetUpload,
+    registerCreativeAssetUpload,
     retryCreativeAgentTask,
     retryCreativeAgentTasks,
     updateCreativeConversation,
-    uploadCreativeAsset,
     watchCreativeAgentRun,
     type CreativeAgentRun,
 } from "@/services/api/creative";
+import { deleteStoredMedia } from "@/services/file-storage";
+import type { StoredServerMedia } from "@/services/server-media-storage";
 import { getMaterializedCreativeProject, materializeCreativeProjectHandoff, type MaterializedCreativeProject } from "@/services/creative-project-handoff";
 import { agentRequirementAcknowledgement } from "@/lib/agent-requirement-acknowledgement";
 
@@ -59,6 +62,9 @@ export function useCreateAgent() {
     const submittingRef = useRef(false);
     const failedSubmissionsRef = useRef(new Map<string, PendingCreateSubmission>());
     const refreshRequestRef = useRef(0);
+    const preparedDraftUploadsRef = useRef(new Map<string, StoredServerMedia>());
+    const preparedDraftUploadPromisesRef = useRef(new Map<string, Promise<StoredServerMedia>>());
+    const discardedDraftIdsRef = useRef(new Set<string>());
     const [conversations, setConversations] = useState<CreativeConversation[]>([]);
     const [messages, setMessages] = useState<CreativeMessage[]>([]);
     const [assets, setAssets] = useState<CreativeAsset[]>([]);
@@ -183,8 +189,18 @@ export function useCreateAgent() {
         }
     }, [hasOlderMessages, isCurrentConversation, messages, olderMessagesLoading]);
 
+    const discardPreparedDraftUploads = useCallback((ids: Iterable<string>) => {
+        for (const id of ids) {
+            discardedDraftIdsRef.current.add(id);
+            const stored = preparedDraftUploadsRef.current.get(id);
+            preparedDraftUploadsRef.current.delete(id);
+            if (stored) void deleteStoredMedia([stored.storageKey]).catch(() => undefined);
+        }
+    }, []);
+
     const newConversation = useCallback(() => {
         stopWatching();
+        discardPreparedDraftUploads(useCreateDraftAttachmentsStore.getState().attachments.map((item) => item.asset.id));
         clearDraftAttachments();
         conversationGenerationRef.current += 1;
         activeConversationRef.current = undefined;
@@ -192,11 +208,12 @@ export function useCreateAgent() {
         submittingRef.current = false;
         failedSubmissionsRef.current.clear();
         resetConversationView();
-    }, [clearDraftAttachments, resetConversationView, stopWatching]);
+    }, [clearDraftAttachments, discardPreparedDraftUploads, resetConversationView, stopWatching]);
 
     const openConversation = useCallback(
         async (id: string) => {
             stopWatching();
+            discardPreparedDraftUploads(useCreateDraftAttachmentsStore.getState().attachments.map((item) => item.asset.id));
             clearDraftAttachments();
             const generation = ++conversationGenerationRef.current;
             activeConversationRef.current = id;
@@ -219,7 +236,7 @@ export function useCreateAgent() {
                 if (isCurrentConversation(id, generation)) setConversationLoading(false);
             }
         },
-        [clearDraftAttachments, isCurrentConversation, newConversation, refreshConversation, resetConversationView, stopWatching],
+        [clearDraftAttachments, discardPreparedDraftUploads, isCurrentConversation, newConversation, refreshConversation, resetConversationView, stopWatching],
     );
 
     useEffect(() => {
@@ -286,9 +303,37 @@ export function useCreateAgent() {
     const uploadAttachments = useCallback(
         async (files: File[]) => {
             if (!files.length) return [];
-            return addDraftAttachments(files, activeConversationRef.current || "");
+            const additions = addDraftAttachments(files, activeConversationRef.current || "");
+            const uploaded: CreativeAsset[] = [];
+            setUploading(true);
+            try {
+                for (let index = 0; index < additions.length; index += 1) {
+                    const asset = additions[index];
+                    const file = files[index];
+                    if (!asset || !file) continue;
+                    try {
+                        const upload = prepareCreativeAssetUpload(file);
+                        preparedDraftUploadPromisesRef.current.set(asset.id, upload);
+                        const stored = await upload;
+                        preparedDraftUploadPromisesRef.current.delete(asset.id);
+                        if (discardedDraftIdsRef.current.has(asset.id) || !getCreateDraftAttachment(asset.id)) {
+                            void deleteStoredMedia([stored.storageKey]).catch(() => undefined);
+                            continue;
+                        }
+                        preparedDraftUploadsRef.current.set(asset.id, stored);
+                        uploaded.push(asset);
+                    } catch {
+                        preparedDraftUploadPromisesRef.current.delete(asset.id);
+                        removeDraftAttachments([asset.id]);
+                    }
+                }
+                if (!uploaded.length) throw new Error("素材上传失败");
+                return uploaded;
+            } finally {
+                setUploading(false);
+            }
         },
-        [addDraftAttachments],
+        [addDraftAttachments, removeDraftAttachments],
     );
 
     const materializeDraftAttachments = useCallback(
@@ -301,7 +346,10 @@ export function useCreateAgent() {
             try {
                 materializedConversationId = await ensureConversation(generation);
                 for (const { id, draft } of drafts) {
-                    replacements.set(id, await uploadCreativeAsset(materializedConversationId, draft.file));
+                    const stored = preparedDraftUploadsRef.current.get(id) || await (preparedDraftUploadPromisesRef.current.get(id) || prepareCreativeAssetUpload(draft.file));
+                    replacements.set(id, await registerCreativeAssetUpload(materializedConversationId, draft.file, stored));
+                    preparedDraftUploadsRef.current.delete(id);
+                    discardedDraftIdsRef.current.delete(id);
                 }
                 return { conversationId: materializedConversationId, assetIds: assetIds.map((assetId) => replacements.get(assetId)?.id || assetId), replacements };
             } finally {
@@ -625,7 +673,10 @@ export function useCreateAgent() {
         uploading,
         uploadAttachments,
         removeAttachment: (id: string) => {
-            if (getCreateDraftAttachment(id)) removeDraftAttachments([id]);
+            if (getCreateDraftAttachment(id)) {
+                discardPreparedDraftUploads([id]);
+                removeDraftAttachments([id]);
+            }
             setSelectedAssetIds((current) => current.filter((item) => item !== id));
         },
         restoreAttachments: (ids: string[]) => setSelectedAssetIds(Array.from(new Set(ids.filter((id) => allAssets.some((asset) => asset.id === id))))),

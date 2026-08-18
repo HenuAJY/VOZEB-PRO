@@ -72,7 +72,7 @@ export async function copyReusableExternalMedia(
     const config = await getObjectStorageRuntimeConfig();
     if (!config.enabled) throw new Error("外部存储未启用，无法复制上游媒体");
     assertObjectStorageConfigured(config);
-    const objectKey = mediaObjectKey(config, registration.scope, registration.storageKey);
+    const objectKey = externalMediaObjectKey(config, registration.scope, registration.storageKey);
     const metadata = { "storage-key": encodeURIComponent(registration.storageKey).slice(0, 1800), scope: registration.scope };
     await copyObject(config, { sourceKey: media.key, targetKey: objectKey, contentType: media.mimeType, metadata });
     try {
@@ -96,7 +96,7 @@ export async function persistExternalMediaIfEnabled(input: ExternalMediaWriteInp
     const config = await getObjectStorageRuntimeConfig();
     if (!config.enabled) return null;
     assertObjectStorageConfigured(config);
-    const objectKey = mediaObjectKey(config, input.registration.scope, input.registration.storageKey);
+    const objectKey = externalMediaObjectKey(config, input.registration.scope, input.registration.storageKey);
     await uploadMedia(config, objectKey, input);
     const syncedAt = new Date().toISOString();
     try {
@@ -339,7 +339,7 @@ export async function migrateLocalMediaToObjectStorage(limit = 20): Promise<Obje
     return result;
 }
 
-function mediaObjectKey(config: ObjectStorageRuntimeConfig, scope: LocalMediaRegistration["scope"], storageKey: string) {
+export function externalMediaObjectKey(config: ObjectStorageRuntimeConfig, scope: LocalMediaRegistration["scope"], storageKey: string) {
     return `${config.prefix}/media/${scope}/${storageKey.replace(/^\/+/, "")}`;
 }
 

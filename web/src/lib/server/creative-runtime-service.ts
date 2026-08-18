@@ -125,6 +125,29 @@ export async function uploadAssetForUser(userId: string, conversationId: string,
     return asset;
 }
 
+export async function registerUploadedAssetForUser(userId: string, conversationId: string, input: { type: "image" | "video" | "audio"; storageKey: string; serverUrl?: string; remoteUrl?: string; storageKind?: "object" | "local"; mimeType: string; bytes: number; originalName?: string }) {
+    const conversation = await getConversationForUser(userId, conversationId);
+    if (conversation.status !== "active") throw new CreativeRuntimeServiceError("已归档会话不能上传素材", 409);
+    if (!input.storageKey.trim() || !input.mimeType.startsWith(`${input.type}/`) || !Number.isInteger(input.bytes) || input.bytes <= 0) throw new CreativeRuntimeServiceError("素材信息不完整", 400);
+    const [asset] = await registerCreativeAssets([{
+        userId,
+        conversationId,
+        sourceRunId: "upload",
+        sourceTaskId: input.storageKey,
+        ordinal: 0,
+        type: input.type,
+        title: optionalText(input.originalName, 160) || `上传${input.type === "image" ? "图片" : input.type === "video" ? "视频" : "音频"}`,
+        storageKind: input.storageKind || (input.remoteUrl ? "object" : "local"),
+        storageKey: input.storageKey,
+        remoteUrl: input.remoteUrl,
+        serverUrl: input.serverUrl,
+        mimeType: input.mimeType,
+        bytes: input.bytes,
+        metadata: { source: "upload", originalName: input.originalName, storageClass: "permanent" },
+    }]);
+    return asset;
+}
+
 export async function registerGenerationTaskAssetsForUser(
     userId: string,
     input: {

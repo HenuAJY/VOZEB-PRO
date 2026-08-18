@@ -51,6 +51,17 @@ export async function putObjectFile(config: ObjectStorageRuntimeConfig, input: {
     }
 }
 
+export async function signObjectUpload(config: ObjectStorageRuntimeConfig, input: { key: string; contentType: string; expiresIn?: number }) {
+    const client = createObjectStorageClient(config);
+    try {
+        return await getSignedUrl(client, new PutObjectCommand({ Bucket: config.bucket, Key: input.key, ContentType: input.contentType }), {
+            expiresIn: Math.max(60, Math.min(900, input.expiresIn || 600)),
+        });
+    } finally {
+        client.destroy();
+    }
+}
+
 export async function copyObject(config: ObjectStorageRuntimeConfig, input: { sourceKey: string; targetKey: string; contentType?: string; metadata?: Record<string, string> }) {
     const client = createObjectStorageClient(config);
     try {

@@ -4,6 +4,7 @@ import { dataUrlToFile } from "@/lib/image-utils";
 import { browserReadableMediaUrl } from "@/lib/browser-media-url";
 import { resolveGeneratedMediaUrl } from "@/lib/media-url";
 import { getMediaBlob, readStoredMediaFile, uploadGeneratedMediaFile, type UploadedFile } from "@/services/file-storage";
+import { uploadServerMedia } from "@/services/server-media-storage";
 import { GENERATION_TASK_NEEDS_REVIEW_MESSAGE, GenerationTaskNeedsReviewError, type GenerationTaskExecutionState } from "@/services/api/generation-task-state";
 import { GenerationTaskRequestError } from "@/services/api/generation-task-request-error";
 import { imageToDataUrl } from "@/services/image-storage";
@@ -197,10 +198,10 @@ export function taskContext(options?: RequestOptions) {
 
 export async function publishReferenceMedia(type: "image" | "video" | "audio", dataUrl: string, persistent = false) {
     if (!dataUrl) throw new Error("参考素材读取失败，请重新上传");
-    const response = await fetch("/api/reference-assets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type, dataUrl, persistent }) });
-    const payload = (await response.json().catch(() => ({}))) as { upstreamUrl?: string; error?: string };
-    if (!response.ok || !payload.upstreamUrl) throw new Error(payload.error || "站内参考素材签名不可用，请配置 VOZEB_PRO_ENCRYPTION_KEY");
-    return payload.upstreamUrl;
+    const stored = await uploadServerMedia(dataUrl, type, undefined, persistent);
+    const url = stored.remoteUrl || stored.upstreamUrl || "";
+    if (!url || url.startsWith("/")) throw new Error("站内参考素材签名不可用，请配置 VOZEB_PRO_ENCRYPTION_KEY");
+    return url;
 }
 
 export async function referenceBlobDataUrl(storageKey?: string, url = "") {

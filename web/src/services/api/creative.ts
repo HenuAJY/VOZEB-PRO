@@ -10,6 +10,7 @@ import {
 } from "@/lib/creative-runtime-contract";
 import { refreshUserPointsIfSystem } from "@/services/api/points";
 import { ClientSessionExpiredError, stopIfClientSessionExpired, throwIfClientSessionExpired } from "@/services/api/session-expiration";
+import { uploadServerMedia, type StoredServerMedia } from "@/services/server-media-storage";
 
 export type CreativeAgentRun = {
     id: string;
@@ -82,11 +83,22 @@ export function createCreativeConversation(input: { surface: "chat" | "canvas" |
     }).then((data) => data.conversation);
 }
 
-export function uploadCreativeAsset(conversationId: string, file: File) {
-    const body = new FormData();
-    body.set("conversationId", conversationId);
-    body.set("file", file);
-    return request<{ asset: CreativeAsset }>("/api/creative/assets", { method: "POST", body }).then((data) => data.asset);
+export function prepareCreativeAssetUpload(file: File) {
+    const type = file.type.startsWith("image/") ? "image" : file.type.startsWith("video/") ? "video" : "audio";
+    return uploadServerMedia(file, type);
+}
+
+export function registerCreativeAssetUpload(conversationId: string, file: File, stored: StoredServerMedia) {
+    const type = file.type.startsWith("image/") ? "image" : file.type.startsWith("video/") ? "video" : "audio";
+    return request<{ asset: CreativeAsset }>("/api/creative/assets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId, type, storageKey: stored.storageKey, serverUrl: stored.serverUrl || stored.url, remoteUrl: stored.remoteUrl, storageKind: stored.storageKind, mimeType: stored.mimeType, bytes: stored.bytes, originalName: file.name }),
+    }).then((data) => data.asset);
+}
+
+export async function uploadCreativeAsset(conversationId: string, file: File) {
+    return registerCreativeAssetUpload(conversationId, file, await prepareCreativeAssetUpload(file));
 }
 
 export function createCreativeAgentRun(input: CreativeRunRequest) {

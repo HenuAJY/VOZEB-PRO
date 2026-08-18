@@ -23,7 +23,7 @@ export async function readStoredMediaFile(url: string, type: Exclude<ServerMedia
 
 async function withMediaMeta(stored: Awaited<ReturnType<typeof uploadServerMedia>>, type: Exclude<ServerMediaType, "image">) {
     const meta = type === "video" ? await readVideoMeta(stored.url) : await readAudioMeta(stored.url);
-    return { ...stored, serverUrl: stored.url, ...meta };
+    return { ...stored, serverUrl: stored.serverUrl || stored.url, ...meta };
 }
 
 export async function resolveMediaUrl(storageKey?: string, fallback = "") {

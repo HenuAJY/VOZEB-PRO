@@ -62,29 +62,29 @@ describe("server media storage", () => {
     });
 
     it("still uploads a new blob", async () => {
-        fetchMock.mockResolvedValueOnce(
+        fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: null }), { headers: { "Content-Type": "application/json" } })).mockResolvedValueOnce(
             new Response(JSON.stringify({ token: "permanent/2026/07/27/images/new.png", key: "permanent/2026/07/27/images/new.png", url: "/api/reference-assets/permanent/2026/07/27/images/new.png", bytes: 1, mimeType: "image/png" }), {
                 headers: { "Content-Type": "application/json" },
             }),
         );
 
         await expect(uploadServerMedia(new Blob(["x"], { type: "image/png" }), "image")).resolves.toMatchObject({ storageKey: "permanent/2026/07/27/images/new.png", mimeType: "image/png" });
-        expect(fetchMock).toHaveBeenCalledOnce();
-        expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/reference-assets");
-        expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("POST");
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/reference-assets");
+        expect(fetchMock.mock.calls[1]?.[1]?.method).toBe("POST");
     });
 
     it("continues to copy an external url into managed storage", async () => {
-        fetchMock.mockResolvedValueOnce(new Response("x", { headers: { "Content-Type": "image/png" } })).mockResolvedValueOnce(
+        fetchMock.mockResolvedValueOnce(new Response("x", { headers: { "Content-Type": "image/png" } })).mockResolvedValueOnce(new Response(JSON.stringify({ data: null }), { headers: { "Content-Type": "application/json" } })).mockResolvedValueOnce(
             new Response(JSON.stringify({ token: "permanent/2026/07/27/images/external.png", url: "/api/reference-assets/permanent/2026/07/27/images/external.png", mimeType: "image/png" }), {
                 headers: { "Content-Type": "application/json" },
             }),
         );
 
         await uploadServerMedia("https://cdn.example/image.png", "image");
-        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock).toHaveBeenCalledTimes(3);
         expect(fetchMock.mock.calls[0]?.[0]).toBe("https://cdn.example/image.png");
-        expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/reference-assets");
-        expect(fetchMock.mock.calls[1]?.[1]?.method).toBe("POST");
+        expect(fetchMock.mock.calls[2]?.[0]).toBe("/api/reference-assets");
+        expect(fetchMock.mock.calls[2]?.[1]?.method).toBe("POST");
     });
 });

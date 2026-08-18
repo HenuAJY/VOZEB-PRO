@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 describe("useCreateAgent submission retry", () => {
-    it("keeps newly selected files as local drafts until the user submits", async () => {
+    it("uploads newly selected files before submit without creating a conversation", async () => {
         const source = await readFile(resolve(process.cwd(), "src/app/(user)/create/use-create-agent.ts"), "utf8");
         const draftStoreSource = await readFile(resolve(process.cwd(), "src/app/(user)/create/use-create-draft-attachments-store.ts"), "utf8");
         const uploadStart = source.indexOf("const uploadAttachments");
@@ -16,11 +16,13 @@ describe("useCreateAgent submission retry", () => {
 
         expect(uploadSource).toContain("addDraftAttachments(files");
         expect(uploadSource).not.toContain("ensureConversation");
-        expect(uploadSource).not.toContain("uploadCreativeAsset");
+        expect(uploadSource).toContain("const upload = prepareCreativeAssetUpload(file)");
+        expect(uploadSource).toContain("preparedDraftUploadPromisesRef.current.set(asset.id, upload)");
+        expect(uploadSource).toContain("preparedDraftUploadsRef.current.set(asset.id, stored)");
         expect(draftStoreSource).toContain("URL.createObjectURL(file)");
         expect(draftStoreSource).not.toContain("localStorage");
         expect(materializeSource).toContain("await ensureConversation(generation)");
-        expect(materializeSource).toContain("await uploadCreativeAsset(materializedConversationId, draft.file)");
+        expect(materializeSource).toContain("await registerCreativeAssetUpload(materializedConversationId, draft.file, stored)");
         expect(submitSource.indexOf("await materializeDraftAttachments(selectedIds)")).toBeLessThan(submitSource.indexOf("executeSubmission(snapshot)"));
     });
 

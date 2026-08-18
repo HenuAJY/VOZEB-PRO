@@ -18,7 +18,7 @@ export type UploadedImage = {
 export async function uploadImage(input: string | Blob): Promise<UploadedImage> {
     const stored = await uploadServerMedia(input, "image");
     const meta = await readImageMeta(stored.url);
-    return { ...stored, serverUrl: stored.url, width: meta.width, height: meta.height, mimeType: stored.mimeType || meta.mimeType };
+    return { ...stored, serverUrl: stored.serverUrl || stored.url, width: meta.width, height: meta.height, mimeType: stored.mimeType || meta.mimeType };
 }
 
 export async function resolveImageUrl(storageKey?: string, fallback = "") {

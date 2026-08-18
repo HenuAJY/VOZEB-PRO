@@ -5,6 +5,7 @@ import { browserReadableMediaUrl } from "@/lib/browser-media-url";
 import { resolveGeneratedMediaUrl } from "@/lib/media-url";
 import { hasProviderReadSignatureShape, isReferenceAssetUrl } from "@/lib/reference-asset-url";
 import { getMediaBlob, readStoredMediaFile, uploadGeneratedMediaFile, type UploadedFile } from "@/services/file-storage";
+import { uploadServerMedia } from "@/services/server-media-storage";
 import { imageToDataUrl } from "@/services/image-storage";
 import { refreshUserPointsIfSystem, syncUserPointsFromHeaders } from "@/services/api/points";
 import { boolConfig, buildSeedancePromptText, isSeedanceVideoConfig, normalizeSeedanceDuration, normalizeSeedanceRatio, normalizeSeedanceResolution, seedanceVideoReferenceError, SEEDANCE_REFERENCE_LIMITS } from "@/lib/seedance-video";
@@ -338,15 +339,9 @@ export function externalPublicImageSourceCandidates(value?: string) {
 }
 
 export async function publishReferenceImage(dataUrl: string) {
-    const response = await fetch("/api/reference-assets", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "image", dataUrl }),
-    });
-    const payload = (await response.json().catch(() => ({}))) as { upstreamUrl?: unknown; error?: unknown };
-    if (!response.ok) throw new Error(typeof payload.error === "string" ? payload.error : "参考图临时上传失败");
-    const url = typeof payload.upstreamUrl === "string" ? payload.upstreamUrl.trim() : "";
-    if (!url) throw new Error("站内参考素材签名不可用，请配置 VOZEB_PRO_ENCRYPTION_KEY");
+    const stored = await uploadServerMedia(dataUrl, "image", undefined, false);
+    const url = stored.remoteUrl || stored.upstreamUrl || "";
+    if (!url || url.startsWith("/")) throw new Error("站内参考素材签名不可用，请配置 VOZEB_PRO_ENCRYPTION_KEY");
     return url;
 }
 
