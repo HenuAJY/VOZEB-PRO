@@ -14,6 +14,7 @@ web/.data
 web/.e2e-artifacts
 web/.tmp
 web/node_modules
+web/.pnpm-store
 node_modules
 web/out
 web/playwright-report

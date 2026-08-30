@@ -117,6 +117,30 @@ describe("video API service", () => {
         expect(mocks.uploadGeneratedMediaFile).not.toHaveBeenCalled();
     });
 
+    it("does not retain the upstream temporary URL after uploading the result", async () => {
+        mocks.uploadGeneratedMediaFile.mockResolvedValue({
+            url: "https://cdn.example.com/permanent/local-result.mp4",
+            remoteUrl: "https://cdn.example.com/permanent/local-result.mp4",
+            serverUrl: "/api/reference-assets/permanent/local-result.mp4",
+            storageKey: "permanent/local-result.mp4",
+            bytes: 12,
+            mimeType: "video/mp4",
+        });
+
+        const result = await storeGeneratedVideo({
+            blob: new Blob(["video"], { type: "video/mp4" }),
+            remoteUrl: "https://upstream.example.com/temp/result.mp4?expires=123&signature=TOKEN",
+            mimeType: "video/mp4",
+        });
+
+        expect(result).toMatchObject({
+            url: "https://cdn.example.com/permanent/local-result.mp4",
+            remoteUrl: "https://cdn.example.com/permanent/local-result.mp4",
+            serverUrl: "/api/reference-assets/permanent/local-result.mp4",
+        });
+        expect(result.remoteUrl).not.toContain("upstream.example.com");
+    });
+
     it("returns a terminal failure when the upstream submission needs manual review", async () => {
         const fetchMock = vi.fn().mockResolvedValue(json({ task: { id: "video-review", status: "running", needsReview: true, reviewReason: "视频提交结果无法确认" } }));
         vi.stubGlobal("fetch", fetchMock);

@@ -271,6 +271,10 @@ export function buildGlobalAiOpcVideoMediaPayloads(images: string[]) {
 }
 
 export async function resolveCompatibleImageSources(image: ReferenceImage) {
+    const directUrls = uniqueStrings([...compatibleImageSourceCandidates(image.remoteUrl), ...compatibleImageSourceCandidates(image.url), ...compatibleImageSourceCandidates(image.dataUrl)]);
+    const publicUrls = directUrls.filter(isPublicMediaUrl);
+    if (publicUrls.length) return publicUrls;
+
     const sources: string[] = [];
     const dataUrl = (await imageToDataUrl(image)).trim();
     sources.push(...compatibleImageSourceCandidates(dataUrl));
@@ -280,7 +284,7 @@ export async function resolveCompatibleImageSources(image: ReferenceImage) {
 }
 
 export async function resolvePublicImageSources(image: ReferenceImage) {
-    const directUrls = uniqueStrings([...externalPublicImageSourceCandidates(image.url), ...externalPublicImageSourceCandidates(image.dataUrl)]);
+    const directUrls = uniqueStrings([...externalPublicImageSourceCandidates(image.remoteUrl), ...externalPublicImageSourceCandidates(image.url), ...externalPublicImageSourceCandidates(image.dataUrl)]);
     if (directUrls.length) return directUrls;
 
     const dataUrl = (await imageToDataUrl(image)).trim();
@@ -290,7 +294,7 @@ export async function resolvePublicImageSources(image: ReferenceImage) {
 }
 
 export async function resolveGlobalAiOpcImageSources(image: ReferenceImage) {
-    const directUrls = uniqueStrings([...externalPublicImageSourceCandidates(image.url), ...externalPublicImageSourceCandidates(image.dataUrl)]);
+    const directUrls = uniqueStrings([...externalPublicImageSourceCandidates(image.remoteUrl), ...externalPublicImageSourceCandidates(image.url), ...externalPublicImageSourceCandidates(image.dataUrl)]);
     if (directUrls.length) return directUrls;
 
     const dataUrl = (await imageToDataUrl(image)).trim();

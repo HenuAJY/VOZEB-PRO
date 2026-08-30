@@ -142,7 +142,15 @@ export function buildNodeResponseMessages(context: NodeGenerationContext): AiTex
 
 export async function hydrateNodeGenerationContext(context: NodeGenerationContext) {
     const { imageToDataUrl } = await import("@/services/image-storage");
-    return { ...context, referenceImages: await Promise.all(context.referenceImages.map(async (image) => ({ ...image, dataUrl: await imageToDataUrl(image) }))) };
+    return {
+        ...context,
+        referenceImages: await Promise.all(
+            context.referenceImages.map(async (image) => {
+                const remoteUrl = [image.remoteUrl, image.url, image.dataUrl].find((value) => /^https?:\/\//i.test(value || ""));
+                return remoteUrl ? { ...image, dataUrl: remoteUrl, url: remoteUrl, remoteUrl } : { ...image, dataUrl: await imageToDataUrl(image) };
+            }),
+        ),
+    };
 }
 
 function readNodeTextInput(node: CanvasNodeData) {
@@ -169,6 +177,8 @@ function readReferenceImage(node: CanvasNodeData): ReferenceImage | null {
         dataUrl: content,
         storageKey: node.metadata.storageKey,
         url: remoteUrl || serverUrl || undefined,
+        remoteUrl: remoteUrl || undefined,
+        serverUrl: serverUrl || undefined,
         width: node.metadata.naturalWidth || node.width,
         height: node.metadata.naturalHeight || node.height,
     };
@@ -179,7 +189,7 @@ function isRemoteGeneratedUrl(value: string) {
 }
 
 function isServerGeneratedUrl(value: string) {
-    return value.startsWith("/api/generation-log-assets/");
+    return value.startsWith("/api/generation-log-assets/") || value.startsWith("/api/reference-assets/");
 }
 
 function readReferenceVideo(node: CanvasNodeData): ReferenceVideo | null {

@@ -300,12 +300,11 @@ export async function storeGeneratedVideo(result: VideoGenerationResult): Promis
             durationMs: result.durationMs,
         };
     }
-    if (result.blob) return { ...(await uploadGeneratedMediaFile(result.blob, "video")), remoteUrl: result.remoteUrl };
+    if (result.blob) return uploadGeneratedMediaFile(result.blob, "video");
     if (result.url) {
         const existing = await readStoredMediaFile(result.url, "video", result.mimeType || "video/mp4");
         if (existing) return { ...existing, remoteUrl: result.remoteUrl };
-        const stored = await uploadGeneratedMediaFile(result.url, "video");
-        return { ...stored, remoteUrl: result.remoteUrl || (/^https?:\/\//i.test(result.url) ? result.url : undefined) };
+        return uploadGeneratedMediaFile(result.url, "video");
     }
     throw new Error("视频接口没有返回可播放的视频");
 }
